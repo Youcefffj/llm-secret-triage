@@ -2,42 +2,34 @@
 
 import argparse
 import collections
-import hashlib
-import re
 import sys
 from collections.abc import Sequence
-from datetime import datetime
 from pathlib import Path
 
-from . import __version__, labeler, metrics, pipeline, prefilter, prompts, synthetic, triage
-from .config import CORPUS_DIR, DEFAULT_MODELS, LOCAL_BASE_URL, RUNS_DIR, SCANS_DIR
-from .models import (
-    LABEL_NOT_SECRET,
-    LABEL_SECRET,
-    Candidate,
-    Run,
-    Verdict,
-    append_verdict,
-    read_jsonl,
-    read_run,
-    write_jsonl,
-    write_run,
+from . import (
+    __version__,
+    config,
+    doctor,
+    labeler,
+    metrics,
+    prefilter,
+    prompts,
+    synthetic,
+    triage,
+    workspace,
 )
+from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, Verdict, read_jsonl, write_jsonl
 from .scanners import gitleaks
-from .sources import folder
 
 
 # runs when you type: secret-triage scan /Volumes/share
 def _scan(args: argparse.Namespace) -> int:
     print(f"scanning {args.folder}...", file=sys.stderr)
     try:
-        scan = pipeline.run(folder.walk(args.folder), progress=_progress)
+        out, scan = workspace.scan_folder(args.folder, progress=_progress)
     except gitleaks.GitleaksError as error:
         print(f"\nerror: {error}", file=sys.stderr)
         return 1
-    # timestamped, so a second scan never overwrites the labels of the first
-    out = SCANS_DIR / f"{args.folder.resolve().name}-{datetime.now():%Y%m%d-%H%M%S}.jsonl"
-    write_jsonl(out, scan.candidates)
 
     print(f"\r{scan.read} files read, {len(scan.unread)} not read", file=sys.stderr)
     decisions = [prefilter.decide(candidate.match) for candidate in scan.candidates]
@@ -47,20 +39,11 @@ def _scan(args: argparse.Namespace) -> int:
     for reason, count in dropped.most_common():
         print(f"  dropped    {count:>5}  ({reason})", file=sys.stderr)
     if scan.unread:
-        # a password in one of these went unseen: the list says which ones to open by hand
-        unread_list = out.with_name(f"{out.stem}-unread.txt")
-        unread_list.write_text(
-            "".join(
-                f"{u.reason}\t{u.path}" + (f"\t{u.detail}" if u.detail else "") + "\n"
-                for u in sorted(scan.unread, key=lambda u: (u.reason, u.path))
-            ),
-            encoding="utf-8",
-        )
         print("not read", file=sys.stderr)
         reasons = collections.Counter(u.reason for u in scan.unread)
         for reason, count in reasons.most_common():
             print(f"  {count:>5}  {reason}", file=sys.stderr)
-        print(f"  list: {unread_list}", file=sys.stderr)
+        print(f"  list: {workspace.unread_list(out)}", file=sys.stderr)
     # stdout gets the path alone, so this works: secret-triage review $(secret-triage scan X)
     print(out)
     return 0
@@ -110,67 +93,39 @@ def _triage(args: argparse.Namespace) -> int:
         raise ValueError(f"--limit must be at least 1, got {args.limit}")
     if args.concurrency < 1:
         raise ValueError(f"--concurrency must be at least 1, got {args.concurrency}")
-    everything = list(read_jsonl(args.file))
-    candidates = everything[: args.limit]
-    # the prefilter decides here: triage itself never knows it exists
-    to_send = [c for c in candidates if args.include_dropped or prefilter.decide(c.match).kept]
-    provider = _provider(args)
-    prompt = prompts.CURRENT
-
-    started = datetime.now()
-    model = re.sub(r"[^\w.-]+", "-", provider.model)
-    name = f"{args.file.stem}-{provider.name}-{model}-{prompt.version}-{started:%Y%m%d-%H%M%S}"
-    out = RUNS_DIR / f"{name}.jsonl"
-    write_run(
-        out,
-        Run(
-            started_at=started.isoformat(timespec="seconds"),
-            provider=provider.name,
-            model=provider.model,
-            prompt_version=prompt.version,
-            source=str(args.file),
-            source_sha256=hashlib.sha256(args.file.read_bytes()).hexdigest(),
-            masked=provider.masked,
-            include_dropped=args.include_dropped,
-            limit=args.limit,
-            concurrency=args.concurrency,
-        ),
+    provider = triage.provider(args.provider, args.model, args.base_url)
+    started = workspace.start_triage(
+        args.file,
+        provider,
+        include_dropped=args.include_dropped,
+        limit=args.limit,
+        concurrency=args.concurrency,
     )
     shown = "masked values" if provider.masked else "raw values, they stay on this machine"
     print(
-        f"{len(candidates)} candidates, {len(to_send)} sent to {provider.model} "
-        f"({provider.name}, prompt {prompt.version}, {shown})",
+        f"{len(started.candidates)} candidates, {len(started.to_send)} sent to {provider.model} "
+        f"({provider.name}, prompt {prompts.CURRENT.version}, {shown})",
         file=sys.stderr,
     )
+    verdicts: list[Verdict] = []
 
-    done = 0
-
-    def save(verdict: Verdict) -> None:
-        nonlocal done
-        append_verdict(out, verdict)
-        done += 1
-        print(f"\r{done}/{len(to_send)}", end="", file=sys.stderr, flush=True)
+    def show(verdict: Verdict) -> None:
+        verdicts.append(verdict)
+        print(f"\r{len(verdicts)}/{len(started.to_send)}", end="", file=sys.stderr, flush=True)
 
     status = 0
     try:
-        triage.run(to_send, provider, prompt, concurrency=args.concurrency, on_verdict=save)
+        workspace.run_triage(started, provider, concurrency=args.concurrency, on_verdict=show)
     except triage.RunAborted as error:
         print(f"\nstopped: {error}", file=sys.stderr)
         status = 1
     except KeyboardInterrupt:
         print("\nstopped, the answers so far are saved", file=sys.stderr)
-    _print_run(everything, candidates, to_send, read_run(out)[1], args.include_dropped)
-    print(out)
+    _print_run(
+        started.everything, started.candidates, started.to_send, verdicts, args.include_dropped
+    )
+    print(started.run)
     return status
-
-
-def _provider(args: argparse.Namespace) -> triage.Provider:
-    model = args.model or DEFAULT_MODELS[args.provider]
-    if args.provider == "local":
-        return triage.local(model, args.base_url)
-    if args.provider == "claude-code":
-        return triage.claude_code(model)
-    return triage.codex(model)
 
 
 def _print_run(
@@ -230,7 +185,8 @@ def _duration(seconds: float) -> str:
 def _corpus(args: argparse.Namespace) -> int:
     candidates = synthetic.generate(seed=args.seed, count=args.count)
     # no --out given? build the name from the seed and count
-    out = args.out or CORPUS_DIR / f"synthetic-{args.seed}-{args.count}.jsonl"
+    name = f"synthetic-{args.seed}-{args.count}.jsonl"
+    out = args.out or config.private(config.corpus_dir()) / name
     written = write_jsonl(out, candidates)
 
     # just for the summary below, nothing depends on it
@@ -309,11 +265,47 @@ def _prefilter_sweep(args: argparse.Namespace) -> int:
     return 0
 
 
+# runs when you type: secret-triage setup
+def _setup(args: argparse.Namespace) -> int:
+    print(f"fetching gitleaks {doctor.GITLEAKS_VERSION} for {'/'.join(doctor.target())}...")
+    try:
+        installed = doctor.install_gitleaks()
+    except doctor.SetupError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    print(f"checked against its pinned SHA-256, installed: {installed}")
+    return _doctor(args)
+
+
+# runs when you type: secret-triage doctor
+def _doctor(args: argparse.Namespace) -> int:
+    found = doctor.checks(args.base_url)
+    for check in found:
+        mark = "ok " if check.ok else ("!! " if check.required else "-- ")
+        print(f"{mark} {check.name:<13} {check.detail}")
+        if not check.ok:
+            print(f"    {'':<13} {check.fix}")
+    missing = [check.name for check in found if check.required and not check.ok]
+    if missing:
+        print(f"\nnot ready: {', '.join(missing)}")
+        return 1
+    print(f"\nready. data folder: {config.data_dir()}")
+    return 0
+
+
+# runs when you type: secret-triage ui
+def _ui(args: argparse.Namespace) -> int:
+    from .ui import server  # the web UI is only loaded when asked for
+
+    server.serve(port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
 # every `secret-triage ...` call lands here first
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="secret-triage",
-        description="Triage secret-scanner findings with the model of your choice.",
+        description="Find the passwords and keys lying in a folder, and sort out the real ones.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     # one subcommand per job, more land in later phases
@@ -329,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
         "--out",
         type=Path,
         default=None,
-        help=f"output path (default: {CORPUS_DIR}/synthetic-<seed>-<count>.jsonl)",
+        help="output path (default: the data folder's corpus/synthetic-<seed>-<count>.jsonl)",
     )
     # remember which function runs this subcommand
     corpus.set_defaults(handler=_corpus)
@@ -363,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     triage_command.add_argument("file", type=Path, help="a scan file, or a labelled corpus")
     triage_command.add_argument(
         "--provider",
-        choices=list(DEFAULT_MODELS),
+        choices=list(config.DEFAULT_MODELS),
         default="local",
         help="local: a model server on this machine, it sees the raw values. claude-code, "
         "codex: that subscription's CLI, it sees masked values only (default: local)",
@@ -371,13 +363,15 @@ def main(argv: list[str] | None = None) -> int:
     triage_command.add_argument(
         "--model",
         help="the model, named as the provider names it (default: "
-        + ", ".join(f"{name} {model or 'its own'}" for name, model in DEFAULT_MODELS.items())
+        + ", ".join(
+            f"{name} {model or 'its own'}" for name, model in config.DEFAULT_MODELS.items()
+        )
         + ")",
     )
     triage_command.add_argument(
         "--base-url",
-        default=LOCAL_BASE_URL,
-        help=f"OpenAI-compatible endpoint of --provider local (default: {LOCAL_BASE_URL})",
+        default=config.LOCAL_BASE_URL,
+        help=f"OpenAI-compatible endpoint of --provider local (default: {config.LOCAL_BASE_URL})",
     )
     triage_command.add_argument(
         "--limit", type=int, help="only the first N candidates: a smoke run before the real one"
@@ -401,6 +395,31 @@ def main(argv: list[str] | None = None) -> int:
         "--count", type=int, default=400, help="candidates per corpus (default: 400)"
     )
     prefilter_sweep.set_defaults(handler=_prefilter_sweep)
+
+    setup = subcommands.add_parser(
+        "setup", help="fetch gitleaks for this system, then check everything else"
+    )
+    setup.add_argument("--base-url", default=config.LOCAL_BASE_URL, help=argparse.SUPPRESS)
+    setup.set_defaults(handler=_setup)
+
+    check = subcommands.add_parser(
+        "doctor", help="check this machine has what the tool needs, and say what to fix"
+    )
+    check.add_argument(
+        "--base-url",
+        default=config.LOCAL_BASE_URL,
+        help=f"the local model server to check (default: {config.LOCAL_BASE_URL})",
+    )
+    check.set_defaults(handler=_doctor)
+
+    ui = subcommands.add_parser(
+        "ui", help="open the web interface, served on this machine only (127.0.0.1)"
+    )
+    ui.add_argument("--port", type=int, default=0, help="port to listen on (default: a free one)")
+    ui.add_argument(
+        "--no-browser", action="store_true", help="print the address instead of opening it"
+    )
+    ui.set_defaults(handler=_ui)
 
     args = parser.parse_args(argv)
     try:

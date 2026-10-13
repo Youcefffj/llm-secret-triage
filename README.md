@@ -6,40 +6,134 @@ alone they look the same.
 
 This repository contains:
 
-- `scan` and `review`: find the passwords and keys lying in a folder — a mounted
-  file share, a synced library — inside its Word, Excel, PDF and zip files too,
-  then go through them one by one and get the list of what needs fixing;
+- `secret-triage ui`: a web page, served on your own machine, to scan a folder
+  or a file share, go through what it finds with a model's opinion next to each
+  finding, and export the list of what to fix. In English or French;
+- the same steps on the command line: `scan`, `review`, `triage`. Every file is
+  read, inside Word, Excel, PowerPoint, PDF, Outlook and zip files too, old Office
+  formats included;
 - a generator for a labelled synthetic corpus of such findings, reproducible
   from a seed;
 - a deterministic prefilter that drops the findings which cannot be a
   credential, reading the value alone, and a command that measures what it drops;
-- `triage`: a model reads each remaining finding in its context and says whether
-  it is a real secret, with its precision and recall measured against the
+- a triage layer: a model reads each remaining finding in its context and says
+  whether it is a real secret, its precision and recall measured against the
   scanner alone.
-
-## Requirements
-
-Python 3.10 or later, [uv](https://docs.astral.sh/uv/), and, for `scan`,
-[gitleaks](https://github.com/gitleaks/gitleaks/releases) on the `PATH` (tested
-with 8.30.1). One Python dependency, [pypdf](https://pypi.org/project/pypdf/),
-for PDFs; everything else is the standard library.
-
-For `triage`, a model: a local server speaking the OpenAI chat API
-([LM Studio](https://lmstudio.ai), Ollama, llama.cpp), or the `claude` or `codex`
-CLI of a subscription. No API key is needed.
 
 ## Install
 
+The same three commands on Windows, macOS and Linux.
+
+**1. uv**, which installs the tool and the Python it needs (3.10 or later):
+
 ```bash
-git clone https://github.com/Youcefffj/llm-secret-triage.git
-cd llm-secret-triage
-uv sync
+# macOS, Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-## Scan a folder
+```powershell
+# Windows, in PowerShell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+**2. The tool:**
 
 ```bash
-$ uv run secret-triage scan share
+uv tool install git+https://github.com/Youcefffj/llm-secret-triage
+```
+
+`uv tool upgrade llm-secret-triage` updates it later.
+
+**3. gitleaks**, the scanner underneath:
+
+```bash
+$ secret-triage setup
+fetching gitleaks 8.30.1 for darwin/arm64...
+checked against its pinned SHA-256, installed: ~/Library/Application Support/secret-triage/bin/gitleaks
+ok  gitleaks      8.30.1 (~/Library/Application Support/secret-triage/bin/gitleaks)
+ok  data          ~/Library/Application Support/secret-triage
+ok  model-server  google/gemma-4-12b-qat
+ok  model         google/gemma-4-12b-qat
+ok  claude        ~/.local/bin/claude
+ok  codex         ~/.local/bin/codex
+
+ready. data folder: ~/Library/Application Support/secret-triage
+```
+
+`setup` downloads gitleaks from its official GitHub release, and installs it only
+if the archive matches the SHA-256 pinned in the code. Then it checks the rest;
+`secret-triage doctor` runs the same checks at any time. Only gitleaks and the
+data folder are required. A model is needed to triage, and only to triage:
+
+- **a local model**: [LM Studio](https://lmstudio.ai) with its server started
+  (`lms server start`, http://localhost:1234/v1, the default), Ollama or
+  llama.cpp (`--base-url`). The pipeline is built and measured with Gemma 4 12B
+  QAT;
+- **or a subscription**: the `claude` or `codex` CLI, logged in. No API key.
+
+One Python dependency, [pypdf](https://pypi.org/project/pypdf/), for PDFs;
+everything else is the standard library.
+
+## The web interface
+
+```bash
+$ secret-triage ui
+secret-triage is open at http://127.0.0.1:53712/?token=…
+only this machine can reach it. Ctrl-C stops it.
+```
+
+The browser opens on:
+
+- **this machine**: what `doctor` checks, and what to do about what's missing;
+- **a new scan**: a local folder, a mounted share, or `\\server\share` on
+  Windows. It runs in the background, the page shows how far it got;
+- **the scans so far**, and for each one:
+  - **ask a model**: local, Claude Code or Codex, and which model;
+  - **the findings**, those the model calls secrets first, each with the 100
+    characters around it, the model's reason, and three buttons: *Real*,
+    *Not real*, *Not sure*. Tabs sort them: to review, real, not real, all, set
+    aside by the prefilter;
+  - **export what to fix**: a CSV that opens in Excel as it is, values masked;
+    and the list of files that could not be read.
+
+The EN / FR button in the corner switches the language.
+
+The page shows raw secrets, so it is kept to this machine:
+
+- the server listens on 127.0.0.1 only, never on the network;
+- every request carries the token printed at start-up: another account on the
+  machine, or another web page open in the same browser, doesn't have it;
+- a request naming another host is refused, so a hostile web page can't reach it
+  by pointing its own domain at 127.0.0.1;
+- values are masked on screen, every value of the scan, until *Show the values*
+  is ticked.
+
+On a server with no screen, start it there with a fixed port and reach it through
+SSH:
+
+```bash
+server$ secret-triage ui --port 8765 --no-browser
+laptop$ ssh -L 8765:127.0.0.1:8765 you@server   # then open the printed address
+```
+
+## Where the data goes
+
+Scans, triage runs and corpora hold raw values. They are written to a folder of
+the user's own, readable by that account only, never to the current folder:
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\secret-triage` |
+| macOS | `~/Library/Application Support/secret-triage` |
+| Linux | `~/.local/share/secret-triage` (or `$XDG_DATA_HOME`) |
+
+`SECRET_TRIAGE_DATA_DIR` puts it elsewhere. Inside: `scans/`, `runs/`, `corpus/`,
+and `bin/` for gitleaks.
+
+## Scan a folder, on the command line
+
+```bash
+$ secret-triage scan share
 scanning share...
 5 files read, 2 not read
 5 findings
@@ -48,8 +142,8 @@ scanning share...
 not read
       1  binary
       1  encrypted
-  list: data/scans/share-20261013-232532-unread.txt
-data/scans/share-20261013-232532.jsonl
+  list: ~/Library/Application Support/secret-triage/scans/share-20261013-232532-unread.txt
+~/Library/Application Support/secret-triage/scans/share-20261013-232532.jsonl
 ```
 
 Every file is opened once: its text is extracted, scanned, and let go. Nothing
@@ -84,12 +178,11 @@ encrypted PDFs and zip entries, PDFs without a text layer
 (scans), files over 50 MB, damaged files, files the account may not open, and
 binaries.
 
-The scan file lands in `data/scans/` under the current directory and holds the
-raw values: keep it there. The text goes to gitleaks through a private
-temporary folder, deleted after each batch.
+The scan file holds the raw values: it stays in the data folder. The text goes
+to gitleaks through a private temporary folder, deleted after each batch.
 
 ```bash
-$ uv run secret-triage review data/scans/share-20261013-232532.jsonl
+$ secret-triage review ~/Library/Application\ Support/secret-triage/scans/share-20261013-232532.jsonl
 ...
 [2/4] share/compta/comptes.xlsx:5  (password-assignment)
        Mot de passe
@@ -114,19 +207,19 @@ real secrets.
 ## Synthetic corpus
 
 ```bash
-$ uv run secret-triage corpus --seed 42 --count 400
+$ secret-triage corpus --seed 42 --count 400
 400 candidates, seed 42
   secret        120  (30.0%)
   not_secret    280  (70.0%)
     hard        140  (50.0% of false positives)
     medium       56  (20.0% of false positives)
     easy         84  (30.0% of false positives)
-data/corpus/synthetic-42-400.jsonl
+~/Library/Application Support/secret-triage/corpus/synthetic-42-400.jsonl
 ```
 
 Same seed, same bytes: a test pins the SHA-256 of the seed-42 corpus, so the
-corpus is regenerated rather than shipped. The file lands under `data/`, which is
-gitignored.
+corpus is regenerated rather than shipped. The file lands in the data folder,
+outside the repository.
 
 Each line is one candidate: where it was found, the value, the few lines around
 it, and the true label (abridged here, the real record has 13 fields).
@@ -172,7 +265,7 @@ fields (`user:pass`, a URL, a connection string): in
 There is no length rule either: `root12` is short, and still a password.
 
 ```bash
-$ uv run secret-triage prefilter-sweep
+$ secret-triage prefilter-sweep
 8000 candidates over 20 seeds: 2400 secrets, 5600 false positives
 
   floor  recall  secrets lost  fp dropped  entropy only
@@ -226,7 +319,7 @@ What this says:
 ## Triage
 
 ```bash
-$ uv run secret-triage triage data/corpus/synthetic-42-400.jsonl
+$ secret-triage triage ~/Library/Application\ Support/secret-triage/corpus/synthetic-42-400.jsonl
 400 candidates, 292 sent to google/gemma-4-12b-qat (local, prompt v1, raw values, they stay on this machine)
 292 answered (0 unusable), 0 calls failed
   131704 tokens in, 14130 out, 27m36s, 8.5 tok/s
@@ -234,7 +327,7 @@ $ uv run secret-triage triage data/corpus/synthetic-42-400.jsonl
                           precision  recall     f1
   scanner alone               0.300   1.000  0.462
   + prefilter + model         0.682   1.000  0.811
-data/runs/synthetic-42-400-local-google-gemma-4-12b-qat-v1-20261014-000136.jsonl
+~/Library/Application Support/secret-triage/runs/synthetic-42-400-local-google-gemma-4-12b-qat-v1-20261014-000136.jsonl
 ```
 
 What the prefilter drops stays out, 108 candidates here. Every other one goes to
@@ -259,7 +352,7 @@ would take: a smoke run before a long one. `--include-dropped` sends the
 prefilter's drops to the model as well. `--concurrency N` keeps N calls in
 flight.
 
-The run file in `data/runs/` holds the settings on its first line (provider,
+The run file in the data folder's `runs/` holds the settings on its first line (provider,
 model, prompt version, source file and its SHA-256), then one line per answer as
 it arrives: verdict, confidence, reason, tokens, latency, and cost when the
 provider gives one. A run cut short keeps what it got.
@@ -285,23 +378,33 @@ with 24 GB):
 - **Same caveat as the prefilter.** The corpus and the prompt come from the same
   hands. Numbers on real findings will come from reviewed scans.
 
-## Tests
+## Development
 
 ```bash
+git clone https://github.com/Youcefffj/llm-secret-triage.git
+cd llm-secret-triage
+uv sync
 uv run pytest
 uv run ruff check .
 ```
 
+From a clone, the commands run as `uv run secret-triage …`. The CI runs the tests
+on Windows, macOS and Linux, Python 3.10 and 3.13, with gitleaks fetched by
+`secret-triage setup` as a user would.
+
 ## Security
 
-- **No dataset in git.** `data/` is gitignored in full: corpora are regenerated
-  from their seed, never committed.
+- **No dataset in git.** Scans, runs and corpora live in the data folder,
+  outside the repository; corpora are regenerated from their seed, never
+  committed.
 - **No credential is ever tried.** Nothing the tool finds is tested against the
   service it belongs to.
-- **Raw values stay on the machine.** `scan` and `review` make no network call.
-  `triage` sends raw values to a local model server only; the `claude` and
-  `codex` CLIs, which send what they get to a hosted model, are given masked
-  values and masked context.
+- **Raw values stay on the machine.** `scan`, `review` and `ui` talk to nothing
+  beyond it, and `setup` downloads gitleaks, nothing else. `triage` sends raw
+  values to a local model server only; the `claude` and `codex` CLIs, which send
+  what they get to a hosted model, are given masked values and masked context,
+  through their standard input: text from the scanned files never reaches a
+  command line.
 
 ## License
 

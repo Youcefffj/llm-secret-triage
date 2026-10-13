@@ -13,6 +13,7 @@ The two CLIs send what they're given to a hosted model, so they get masked value
 
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -23,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import prompts
+from . import config, prompts
 from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, Verdict
 
 # a call that failed this many times is a failure on that candidate
@@ -55,6 +56,20 @@ class ProviderError(RuntimeError):
 
 class RunAborted(RuntimeError):
     """The provider kept failing: the run stopped rather than fail every candidate."""
+
+
+def provider(
+    name: str, model: str | None = None, base_url: str = config.LOCAL_BASE_URL
+) -> Provider:
+    """The provider called `name`, on `model` or on that provider's default one."""
+    model = model or config.DEFAULT_MODELS[name]
+    if name == "local":
+        return local(model, base_url)
+    if name == "claude-code":
+        return claude_code(model)
+    if name == "codex":
+        return codex(model)
+    raise ValueError(f"no provider called {name!r}")
 
 
 def local(model: str, base_url: str) -> Provider:
@@ -103,20 +118,22 @@ def claude_code(model: str) -> Provider:
     def ask(system: str, user: str) -> Reply:
         # an empty folder to run in: no CLAUDE.md or project settings slip into the prompt
         with tempfile.TemporaryDirectory(prefix="secret-triage-") as folder:
+            system_file = Path(folder) / "system.txt"
+            system_file.write_text(system, encoding="utf-8")
             output = _run_cli(
                 [
                     "claude", "-p",
                     "--model", model,
                     "--output-format", "json",
                     "--json-schema", json.dumps(prompts.SCHEMA),
-                    "--system-prompt", system,
+                    "--system-prompt-file", str(system_file),
                     "--tools", "",  # a verdict, not an agent: nothing to read, run or fetch
                     "--strict-mcp-config",
                     "--setting-sources", "",
                     "--no-session-persistence",
-                    user,
                 ],
                 folder,
+                user,
             )
         try:
             data = json.loads(output)
@@ -156,8 +173,8 @@ def codex(model: str | None) -> Provider:
             ]
             if model:
                 command += ["--model", model]
-            # codex takes one prompt, no separate system message
-            output = _run_cli([*command, f"{system}\n\n{user}"], folder)
+            # codex takes one prompt, no separate system message. "-": read it from stdin
+            output = _run_cli([*command, "-"], folder, f"{system}\n\n{user}")
             events = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
             failure = next(
                 (event.get("message") for event in events if event.get("type") == "error"), None
@@ -176,18 +193,29 @@ def codex(model: str | None) -> Provider:
     return Provider("codex", model or "default", masked=True, ask=ask)
 
 
-def _run_cli(command: list[str], folder: str) -> str:
+def _run_cli(command: list[str], folder: str, prompt: str) -> str:
+    """Run an agent CLI with `prompt` on its stdin. Return what it printed.
+
+    The prompt holds text copied from the scanned files, which anyone with write
+    access to the share chose. It goes through stdin, never the command line: on
+    Windows an npm-installed CLI is a .cmd script, and cmd.exe would read & and |
+    in an argument as commands.
+    """
+    # found the way the shell would: claude.exe, codex.cmd... on Windows
+    binary = shutil.which(command[0])
+    if binary is None:
+        raise ProviderError(f"{command[0]} not found on PATH")
     try:
         result = subprocess.run(
-            command,
+            [binary, *command[1:]],
             cwd=folder,
             capture_output=True,
             encoding="utf-8",
-            stdin=subprocess.DEVNULL,  # codex waits on stdin otherwise
+            input=prompt,
             timeout=_TIMEOUT,
         )
-    except FileNotFoundError as error:
-        raise ProviderError(f"{command[0]} not found on PATH") from error
+    except OSError as error:
+        raise ProviderError(f"{command[0]} could not start: {error}") from error
     except subprocess.TimeoutExpired as error:
         raise ProviderError(f"{command[0]} took over {_TIMEOUT}s") from error
     if result.returncode != 0 and not result.stdout.strip():

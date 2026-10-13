@@ -6,31 +6,12 @@ from functools import partial
 import pytest
 
 from secret_triage import extract, pipeline
-from secret_triage.models import Candidate
 from secret_triage.scanners import gitleaks
 from secret_triage.sources import SourceFile, folder
 
 needs_gitleaks = pytest.mark.skipif(
     shutil.which("gitleaks") is None, reason="gitleaks not installed"
 )
-
-
-@pytest.fixture
-def fake_gitleaks(monkeypatch):
-    """gitleaks without the binary: every text holding Welcome1! is one finding."""
-    batches = []
-
-    def scan(documents):
-        batches.append([path for path, _ in documents])
-        return [
-            Candidate(path, "fake", "filesystem", path, 1, "fake", "Welcome1!", content)
-            for path, content in documents
-            if "Welcome1!" in content
-        ]
-
-    monkeypatch.setattr(gitleaks, "find_binary", lambda: "gitleaks")
-    monkeypatch.setattr(gitleaks, "scan", scan)
-    return batches
 
 
 def zipped(files: dict[str, bytes]) -> bytes:

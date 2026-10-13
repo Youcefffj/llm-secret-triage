@@ -1,3 +1,5 @@
+import pytest
+
 from secret_triage import labeler
 from secret_triage.models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, read_jsonl, write_jsonl
 
@@ -110,3 +112,22 @@ def test_the_card_shows_where_and_marks_the_value():
     assert "[3/40] share/it/notes.txt:12  (password-assignment)" in text
     assert "  >>  password: Welcome1!" in text
     assert "      login: admin" in text
+
+
+def test_a_single_answer_from_the_ui_is_saved_and_can_be_taken_back(tmp_path):
+    path = scan_file(tmp_path, candidate("Welcome1!", 1), candidate("Soleil2024", 2))
+
+    labelled = labeler.set_label(path, "0000000000000002", LABEL_SECRET)
+    assert (labelled.label, labelled.label_source) == (LABEL_SECRET, "human")
+    assert labels(path) == [None, LABEL_SECRET]
+
+    labeler.set_label(path, "0000000000000002", None)
+    assert labels(path) == [None, None]
+
+
+def test_an_unknown_candidate_or_label_is_refused(tmp_path):
+    path = scan_file(tmp_path, candidate("Welcome1!", 1))
+    with pytest.raises(KeyError):
+        labeler.set_label(path, "ffffffffffffffff", LABEL_SECRET)
+    with pytest.raises(ValueError, match="not a label"):
+        labeler.set_label(path, "0000000000000001", "maybe")

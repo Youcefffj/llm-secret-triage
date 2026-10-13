@@ -1,4 +1,5 @@
 import os
+import sys
 
 import pytest
 
@@ -23,6 +24,7 @@ def test_every_file_in_name_order_subfolders_included(tmp_path):
         assert handle.read() == b"abc"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs admin rights on Windows")
 def test_a_linked_folder_is_not_followed(tmp_path):
     (tmp_path / "real").mkdir()
     (tmp_path / "real" / "notes.txt").write_text("x")
@@ -32,7 +34,10 @@ def test_a_linked_folder_is_not_followed(tmp_path):
 
 
 # a folder the account may not list still shows up, so it lands in the unread list
-@pytest.mark.skipif(os.geteuid() == 0, reason="root lists every folder")
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="Windows ignores these permission bits, and root lists every folder",
+)
 def test_a_folder_that_cannot_be_listed_comes_out_as_a_file_that_cannot_be_opened(tmp_path):
     locked = tmp_path / "rh"
     locked.mkdir()

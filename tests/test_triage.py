@@ -197,12 +197,16 @@ def fake_cli(monkeypatch, stdout, returncode=0, write_answer=None):
     calls = []
 
     def run(command, **kwargs):
-        calls.append((command, kwargs))
+        system = None
+        if "--system-prompt-file" in command:  # read now: the folder goes with the call
+            system = Path(command[command.index("--system-prompt-file") + 1]).read_text()
+        calls.append((command, kwargs, system))
         if write_answer is not None:
             Path(command[command.index("--output-last-message") + 1]).write_text(write_answer)
         return subprocess.CompletedProcess(command, returncode, stdout=stdout, stderr="")
 
     monkeypatch.setattr(triage.subprocess, "run", run)
+    monkeypatch.setattr(triage.shutil, "which", lambda name: f"/usr/local/bin/{name}")
     return calls
 
 
@@ -222,12 +226,14 @@ def test_claude_code_runs_without_tools_in_an_empty_folder(monkeypatch):
 
     assert triage.parse(reply.text) == ("not_secret", 0.8, "a hash")
     assert (reply.tokens_in, reply.tokens_out, reply.cost_usd) == (1202, 50, 0.0004)
-    command, options = calls[0]
-    assert command[:2] == ["claude", "-p"]
+    command, options, system = calls[0]
+    assert command[:2] == ["/usr/local/bin/claude", "-p"]
     assert command[command.index("--tools") + 1] == ""
-    assert command[command.index("--system-prompt") + 1] == "the system prompt"
+    assert system == "the system prompt"
     assert json.loads(command[command.index("--json-schema") + 1]) == prompts.SCHEMA
-    assert command[-1] == "the finding"
+    # what came from the scanned files goes through stdin, never the command line
+    assert options["input"] == "the finding"
+    assert "the finding" not in command
     assert "secret-triage-" in options["cwd"]  # not the repository, no CLAUDE.md read
     assert triage.claude_code("haiku").masked is True
 
@@ -253,11 +259,11 @@ def test_codex_reads_the_answer_it_left_in_its_file(monkeypatch):
 
     assert triage.parse(reply.text)[:2] == ("secret", 0.7)
     assert (reply.tokens_in, reply.tokens_out) == (900, 60)
-    command, options = calls[0]
-    assert command[:2] == ["codex", "exec"]
+    command, options, _ = calls[0]
+    assert command[:2] == ["/usr/local/bin/codex", "exec"]
     assert "--model" not in command  # the account's own default
-    assert command[-1] == "the system prompt\n\nthe finding"
-    assert options["stdin"] == subprocess.DEVNULL
+    assert command[-1] == "-"
+    assert options["input"] == "the system prompt\n\nthe finding"
 
 
 def test_codex_out_of_quota_is_a_provider_error(monkeypatch):
@@ -268,9 +274,6 @@ def test_codex_out_of_quota_is_a_provider_error(monkeypatch):
 
 
 def test_a_missing_cli_is_a_provider_error(monkeypatch):
-    def run(command, **kwargs):
-        raise FileNotFoundError(command[0])
-
-    monkeypatch.setattr(triage.subprocess, "run", run)
+    monkeypatch.setattr(triage.shutil, "which", lambda name: None)
     with pytest.raises(triage.ProviderError, match="not found"):
         triage.claude_code("haiku").ask("s", "u")

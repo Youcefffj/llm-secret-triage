@@ -1,4 +1,4 @@
-"""The terminal review: one candidate at a time, a human says whether it is a real secret.
+"""Human labels: the terminal review, one candidate at a time, and single answers from the UI.
 
 Labels are written back into the scan file after every answer, so a review can
 stop anywhere and resume where it left off.
@@ -54,6 +54,21 @@ def review(
                 candidates[index], label=_LABELS[answer], label_source="human"
             )
             _save(path, candidates)
+
+
+def set_label(path: Path, candidate_id: str, label: str | None) -> Candidate:
+    """Label one candidate of the scan file, or clear its label with None. Saved at once."""
+    if label not in (LABEL_SECRET, LABEL_NOT_SECRET, None):
+        raise ValueError(f"not a label: {label!r}")
+    candidates = list(read_jsonl(path))
+    for index, candidate in enumerate(candidates):
+        if candidate.id == candidate_id:
+            candidates[index] = replace(
+                candidate, label=label, label_source="human" if label else None
+            )
+            _save(path, candidates)
+            return candidates[index]
+    raise KeyError(candidate_id)
 
 
 def card(candidate: Candidate, number: int, total: int) -> str:

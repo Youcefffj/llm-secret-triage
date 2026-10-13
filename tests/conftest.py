@@ -79,6 +79,14 @@ def build_ole(streams: dict[str, bytes]) -> bytes:
     return header + body
 
 
+@pytest.fixture(autouse=True)
+def data_folder(tmp_path, monkeypatch):
+    """Every test writes its scans and runs in a folder of its own, never the real one."""
+    folder = tmp_path / "data"
+    monkeypatch.setenv("SECRET_TRIAGE_DATA_DIR", str(folder))
+    return folder
+
+
 @pytest.fixture
 def make_ole():
     return build_ole
@@ -109,6 +117,14 @@ def openai_server():
             self.end_headers()
             self.wfile.write(data)
 
+        def do_GET(self):  # the model list, as /v1/models gives it
+            data = json.dumps({"data": [{"id": "google/gemma-4-12b-qat"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def log_message(self, *args):
             pass
 
@@ -117,3 +133,33 @@ def openai_server():
     thread.start()
     yield f"http://127.0.0.1:{httpd.server_port}/v1", received, replies
     httpd.shutdown()
+
+
+@pytest.fixture
+def fake_gitleaks(monkeypatch):
+    """gitleaks without the binary: every text holding Welcome1! is one finding."""
+    from secret_triage.models import Candidate
+    from secret_triage.scanners import gitleaks
+
+    batches = []
+
+    def scan(documents):
+        batches.append([path for path, _ in documents])
+        return [
+            Candidate(
+                id=f"{abs(hash(path)):016x}"[:16],
+                detector="fake",
+                source="filesystem",
+                path=path,
+                line=1,
+                rule="password-assignment",
+                match="Welcome1!",
+                context=content,
+            )
+            for path, content in documents
+            if "Welcome1!" in content
+        ]
+
+    monkeypatch.setattr(gitleaks, "find_binary", lambda: "gitleaks")
+    monkeypatch.setattr(gitleaks, "scan", scan)
+    return batches

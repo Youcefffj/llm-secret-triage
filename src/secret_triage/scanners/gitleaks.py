@@ -11,10 +11,12 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from .. import config
 from ..models import Candidate
 
 # chars kept on each side of a finding, so the reviewer sees what the value belongs to
@@ -29,11 +31,15 @@ class GitleaksError(RuntimeError):
 
 
 def find_binary() -> str:
-    """Where gitleaks is. Raises GitleaksError, with where to get it, when it isn't there."""
+    """Where gitleaks is: the copy `secret-triage setup` fetched, else the one on the PATH."""
+    fetched = config.tools_dir() / ("gitleaks.exe" if sys.platform == "win32" else "gitleaks")
+    if fetched.is_file():
+        return str(fetched)
     binary = shutil.which("gitleaks")
     if binary is None:
         raise GitleaksError(
-            "gitleaks not found on PATH, get it from https://github.com/gitleaks/gitleaks/releases"
+            "gitleaks not found: run `secret-triage setup`, or install it from "
+            "https://github.com/gitleaks/gitleaks/releases"
         )
     return binary
 

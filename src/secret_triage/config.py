@@ -1,21 +1,55 @@
-"""Filesystem locations the project writes to."""
+"""Where the tool keeps its files, and which model each provider uses by default."""
 
 import os
+import sys
 from pathlib import Path
 
-# Everything under this directory is gitignored: it holds corpora and findings
-# that may contain live credentials (invariant 1).
-# point it elsewhere with SECRET_TRIAGE_DATA_DIR=/some/path
-DATA_DIR = Path(os.environ.get("SECRET_TRIAGE_DATA_DIR", "data"))
 
-# generated corpora land here, e.g. data/corpus/synthetic-42-400.jsonl
-CORPUS_DIR = DATA_DIR / "corpus"
+def data_dir() -> Path:
+    """Where scans, runs and corpora are kept: one folder per user, never the current one.
 
-# one file per scan, raw values and labels included, e.g. data/scans/share-20261013-142501.jsonl
-SCANS_DIR = DATA_DIR / "scans"
+    They hold raw secrets (invariant 1), so the place doesn't depend on where the
+    tool is started from. SECRET_TRIAGE_DATA_DIR=/some/path puts them elsewhere.
+    """
+    override = os.environ.get("SECRET_TRIAGE_DATA_DIR")
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA")
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / "secret-triage"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "secret-triage"
+    shared = os.environ.get("XDG_DATA_HOME")
+    return (Path(shared) if shared else Path.home() / ".local" / "share") / "secret-triage"
+
+
+# one file per scan, raw values and labels included, e.g. scans/share-20261013-142501.jsonl
+def scans_dir() -> Path:
+    return data_dir() / "scans"
+
 
 # one file per triage run: its settings, then a verdict per line
-RUNS_DIR = DATA_DIR / "runs"
+def runs_dir() -> Path:
+    return data_dir() / "runs"
+
+
+# generated corpora, e.g. corpus/synthetic-42-400.jsonl
+def corpus_dir() -> Path:
+    return data_dir() / "corpus"
+
+
+# programs the tool fetches itself: gitleaks
+def tools_dir() -> Path:
+    return data_dir() / "bin"
+
+
+def private(directory: Path) -> Path:
+    """Create `directory` and the data folder above it, readable by their owner only."""
+    # mkdir's mode only applies to the last folder: the data folder is made first, on its own
+    data_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return directory
+
 
 # where `--provider local` sends its requests: LM Studio's default.
 # Ollama listens on http://localhost:11434/v1, llama.cpp's server on http://localhost:8080/v1
