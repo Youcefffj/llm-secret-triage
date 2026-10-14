@@ -212,3 +212,16 @@ def test_the_settings_page_reports_on_this_machine(ui, data_folder):
     _, _, machine = call(base, "/api/machine", token)
     assert machine["data_dir"] == str(data_folder)
     assert {check["name"] for check in machine["checks"]} >= {"gitleaks", "data", "model-server"}
+
+
+def test_an_smb_password_goes_to_the_keychain_and_never_comes_back(ui, keychain):
+    base, token = ui
+    body = {"name": "Compta", "type": "smb", "location": r"\\srv\compta",
+            "username": "CORP\\audit", "password": "s3cret"}
+    status, _, added = call(base, "/api/sources", token, body)
+    assert status == 201
+    assert "s3cret" not in json.dumps(added)
+    _, _, (listed,) = call(base, "/api/sources", token)
+    assert (listed["username"], listed["has_password"]) == ("CORP\\audit", True)
+    assert "s3cret" not in json.dumps(listed)
+    assert keychain.items == {("secret-triage", added["id"]): "s3cret"}

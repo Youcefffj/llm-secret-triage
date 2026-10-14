@@ -2,7 +2,7 @@
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
 import { api, post, useApp } from "../lib/core.js";
 import { link } from "../lib/route.js";
-import { Button, Callout, Card, ErrorNote, Field, Icon, Loading, PageHeader } from "../components/ui.js";
+import { Button, Callout, Card, ErrorNote, Field, Icon, Loading, PageHeader, Hint } from "../components/ui.js";
 
 const PROVIDERS = ["local", "claude-code", "codex"];
 
@@ -70,6 +70,7 @@ export function Models() {
 
   return html`
     <${PageHeader} title=${t("models.title")} subtitle=${t("models.subtitle")} />
+    <${Hint}>${t("hint.models")}</${Hint}>
 
     <div class="provider-grid">
       ${PROVIDERS.map((provider) => {
@@ -77,7 +78,7 @@ export function Models() {
         return html`<button type="button" key=${provider} class=${choice.provider === provider ? "card provider-card active" : "card provider-card"}
           onClick=${() => pick(provider)} aria-pressed=${choice.provider === provider}>
           <div class="provider-top">
-            <span class="source-icon"><${Icon} name=${provider === "local" ? "models" : "sparkle"} size=${20} /></span>
+            <span class="source-icon"><${Icon} name=${provider === "local" ? "models" : "cloud"} size=${20} /></span>
             <strong>${t("models." + provider)}</strong>
             <span class=${available ? "badge status-fixed" : "badge badge-muted"}><span class="dot"></span>
               ${provider === "local" ? (available ? t("models.serverUp", { n: up.reduce((a, s) => a + s.models.length, 0) }) : t("models.serverDown"))

@@ -33,6 +33,7 @@ from .. import (
     registry,
     report,
     triage,
+    vault,
     workspace,
 )
 
@@ -167,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(error.status, {"error": str(error)})
         except KeyError as error:
             self._json(HTTPStatus.NOT_FOUND, {"error": str(error.args[0] if error.args else error)})
-        except (ValueError, OSError) as error:
+        except (ValueError, OSError, vault.VaultError) as error:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
 
     def _index(self, query: dict[str, str]) -> None:
@@ -233,6 +234,7 @@ class Handler(BaseHTTPRequestHandler):
             [
                 {
                     **asdict(source),
+                    "has_password": _has_password(source),
                     "last_scan": _scan(latest[source.id]) if source.id in latest else None,
                 }
                 for source in registry.sources()
@@ -242,14 +244,24 @@ class Handler(BaseHTTPRequestHandler):
     def add_source(self, _, __) -> None:
         body = self._body()
         added = registry.add_source(
-            body.get("name", ""), body.get("type", ""), body.get("location", "")
+            body.get("name", ""),
+            body.get("type", ""),
+            body.get("location", ""),
+            username=str(body.get("username") or ""),
+            password=body.get("password") or None,
         )
         self._json(HTTPStatus.CREATED, asdict(added))
 
     def source_action(self, parts: list[str], _) -> None:
         if parts == ["check"]:
             body = self._body()
-            check = registry.check(str(body.get("type", "")), str(body.get("location", "")))
+            kind = str(body.get("type", ""))
+            secret = body.get("password") or None
+            if not secret and body.get("id"):  # an SMB source being edited: its kept password
+                secret = registry.password(registry.source(str(body["id"])))
+            check = registry.check(
+                kind, str(body.get("location", "")), str(body.get("username") or ""), secret
+            )
             self._json(HTTPStatus.OK, asdict(check))
             return
         source = registry.source(parts[0])
@@ -261,15 +273,20 @@ class Handler(BaseHTTPRequestHandler):
                 name=body.get("name", source.name),
                 type=body.get("type", source.type),
                 location=body.get("location", source.location),
+                username=str(body.get("username", source.username) or ""),
+                password=body.get("password") or None,
             )
             self._json(HTTPStatus.OK, asdict(updated))
         elif action == "delete":
             registry.remove_source(source.id)
             self._json(HTTPStatus.OK, {"ok": True})
         elif action == "check":
-            self._json(HTTPStatus.OK, asdict(registry.check(source.type, source.location)))
+            check = registry.check(
+                source.type, source.location, source.username, registry.password(source)
+            )
+            self._json(HTTPStatus.OK, asdict(check))
         elif action == "scan":
-            self._start_scan(Path(source.location), source.type, source)
+            self._start_scan(source.location, source.type, source)
         else:
             raise ApiError(HTTPStatus.NOT_FOUND, "no such action")
 
@@ -280,10 +297,11 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         kind = str(body.get("type") or registry.FOLDER)
         location = str(body.get("location", "")).strip()
-        check = registry.check(kind, location)
+        login = (str(body.get("username") or ""), body.get("password") or None)
+        check = registry.check(kind, location, *login)
         if not check.ok:
             raise ApiError(HTTPStatus.BAD_REQUEST, f"{check.reason}: {check.detail}")
-        self._start_scan(Path(location).expanduser(), kind, None)
+        self._start_scan(location, kind, None, login)
 
     def scan_detail(self, parts: list[str], _) -> None:
         path = _scan_path(parts[0])
@@ -382,16 +400,24 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- jobs and plumbing
 
-    def _start_scan(self, location: Path, kind: str, source: registry.Source | None) -> None:
+    def _start_scan(
+        self,
+        location: str,
+        kind: str,
+        source: registry.Source | None,
+        login: tuple[str, str | None] | None = None,
+    ) -> None:
         def work(job: Job) -> None:
             def progress(done: int) -> None:
                 job.done = done
 
-            out, scan = workspace.scan(location, kind=kind, source=source, progress=progress)
+            out, scan = workspace.scan(
+                location, kind=kind, source=source, login=login, progress=progress
+            )
             job.scan = out.stem
             job.message = f"{scan.read} / {len(scan.unread)} / {len(scan.candidates)}"
 
-        self._started(Job("scan", label=source.name if source else str(location)), work)
+        self._started(Job("scan", label=source.name if source else location), work)
 
     def _started(self, job: Job, work: Callable[[Job], None]) -> None:
         if not self.app.start(job, work):
@@ -447,6 +473,13 @@ _ROUTES: dict[tuple[str, str, int], Callable] = {
     ("POST", "settings", 1): Handler.save_settings,
     ("GET", "machine", 1): Handler.machine,
 }
+
+
+def _has_password(source: registry.Source) -> bool:
+    try:
+        return bool(registry.password(source))
+    except vault.VaultError:
+        return False
 
 
 def _scan_path(name: str) -> Path:

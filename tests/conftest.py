@@ -3,7 +3,10 @@ import struct
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import keyring
 import pytest
+from keyring.backend import KeyringBackend
+from keyring.errors import PasswordDeleteError
 
 from secret_triage.ole import MAGIC
 
@@ -85,6 +88,36 @@ def data_folder(tmp_path, monkeypatch):
     folder = tmp_path / "data"
     monkeypatch.setenv("SECRET_TRIAGE_DATA_DIR", str(folder))
     return folder
+
+
+class MemoryKeychain(KeyringBackend):
+    """A keychain in memory: tests never touch the machine's real one."""
+
+    priority = 1
+
+    def __init__(self):
+        super().__init__()
+        self.items: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service, username):
+        return self.items.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.items[service, username] = password
+
+    def delete_password(self, service, username):
+        if (service, username) not in self.items:
+            raise PasswordDeleteError(username)
+        del self.items[service, username]
+
+
+@pytest.fixture(autouse=True)
+def keychain():
+    previous = keyring.get_keyring()
+    memory = MemoryKeychain()
+    keyring.set_keyring(memory)
+    yield memory
+    keyring.set_keyring(previous)
 
 
 @pytest.fixture

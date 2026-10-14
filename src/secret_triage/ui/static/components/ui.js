@@ -24,7 +24,9 @@ const PATHS = {
   plus: "M12 5v14M5 12h14",
   trash: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3",
   edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
-  sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
+  verdict: "M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9",
+  cloud: "M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   lock: "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4",
   chevron: "M9 6l6 6-6 6",
@@ -172,6 +174,11 @@ export function Field({ label, help, children, htmlFor }) {
     ${children}
     ${help ? html`<p class="field-help"><${Rich} text=${help} /></p>` : null}
   </div>`;
+}
+
+// one sentence under a title: what this is, or what to do with it
+export function Hint({ children }) {
+  return html`<p class="hint"><${Icon} name="info" size=${14} /><span>${children}</span></p>`;
 }
 
 export function Callout({ kind = "info", icon = "alert", children }) {

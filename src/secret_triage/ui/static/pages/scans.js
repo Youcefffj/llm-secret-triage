@@ -5,10 +5,11 @@ import { link } from "../lib/route.js";
 import {
   Button, Callout, Card, Empty, ErrorNote, Icon, Loading, PageHeader, StatusBadge, Tabs,
   VerdictBadge,
+  Hint,
 } from "../components/ui.js";
 import { FindingDrawer, shortPath } from "./findings.js";
 
-const TYPE_ICON = { folder: "folder", "windows-share": "share", archive: "archive" };
+const TYPE_ICON = { folder: "folder", "windows-share": "share", smb: "share", archive: "archive" };
 
 export function Scans({ route }) {
   return route.rest[0] ? html`<${ScanDetail} name=${route.rest[0]} route=${route} />` : html`<${ScanList} />`;
@@ -24,6 +25,7 @@ function ScanList() {
   if (!scans) return html`<${Loading} />`;
 
   return html`<${PageHeader} title=${t("scans.title")} subtitle=${t("scans.subtitle")} />
+    <${Hint}>${t("hint.scans")}</${Hint}>
     <${Card} padded=${false}>
       ${!scans.length ? html`<${Empty} icon="scans" title=${t("scans.empty")}
           action=${html`<a class="btn btn-primary" href=${link("sources")}>${t("nav.sources")}</a>`} />`
@@ -93,7 +95,7 @@ function ScanDetail({ name, route }) {
   return html`
     <a class="back" href=${link("scans")}><${Icon} name="back" size=${16} /> ${t("scans.back")}</a>
     <${PageHeader} title=${scan.source_name || scan.location || scan.name} subtitle=${`${t.date(scan.started_at)} · ${scan.location}`}>
-      <${Button} icon="sparkle" onClick=${ask}>${t("scans.ask")}</${Button}>
+      <${Button} icon="verdict" onClick=${ask}>${t("scans.ask")}</${Button}>
     </${PageHeader}>
     ${!data.latest ? html`<${Callout} kind="info">${t("scans.older")}</${Callout}>` : null}
     <div class="stats stats-4">
@@ -119,6 +121,7 @@ function ScanDetail({ name, route }) {
 
     ${tab === "unread" ? html`<${Card} padded=${false}>
       ${!unread.length ? html`<${Empty} icon="check" title=${t("scans.unreadEmpty")} />` : html`
+        <div class="card-body"><${Hint}>${t("hint.unread")}</${Hint}></div>
         <div class="chips">
           <button type="button" class=${!reasonFilter ? "chip active" : "chip"} onClick=${() => setReasonFilter("")}>${t("common.all")} <span>${unread.length}</span></button>
           ${reasons.map(([reason, count]) => html`<button type="button" key=${reason} class=${reasonFilter === reason ? "chip active" : "chip"}
@@ -134,6 +137,7 @@ function ScanDetail({ name, route }) {
     </${Card}>` : null}
 
     ${tab === "triage" ? html`<${Card} title=${t("scans.lastRun")}>
+      <${Hint}>${t("hint.triage")}</${Hint}>
       ${run ? html`<dl class="facts">
         <dt>${t("models.model")}</dt><dd>${run.run.model} <span class="muted">(${run.run.provider}, prompt ${run.run.prompt_version})</span></dd>
         <dt>${t("scans.date")}</dt><dd>${t.date(run.run.started_at)}</dd>
@@ -141,7 +145,7 @@ function ScanDetail({ name, route }) {
         <dt>Tokens</dt><dd>${t("scans.tokens", { in: t.number(run.timing.tokens_in), out: t.number(run.timing.tokens_out) })}</dd>
         <dt>${t("scans.duration")}</dt><dd>${t("scans.latency", { p50: run.timing.latency_p50.toFixed(1), p95: run.timing.latency_p95.toFixed(1) })} · ${t("scans.wall", { time: t.duration(run.timing.wall_seconds) })}</dd>
       </dl>` : html`<p class="muted">${t("scans.noRun")}</p>`}
-      <div class="row-end"><${Button} kind="primary" icon="sparkle" onClick=${ask}>${t("scans.ask")}</${Button}></div>
+      <div class="row-end"><${Button} kind="primary" icon="verdict" onClick=${ask}>${t("scans.ask")}</${Button}></div>
     </${Card}>` : null}
 
     ${current ? html`<${FindingDrawer} finding=${current} all=${findings} onClose=${() => setOpen(null)}

@@ -2,7 +2,7 @@
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
 import { api, useApp } from "../lib/core.js";
 import { link } from "../lib/route.js";
-import { Button, Card, ErrorNote, Icon, Loading, PageHeader, Stat } from "../components/ui.js";
+import { Button, Card, ErrorNote, Icon, Loading, PageHeader, Stat, Hint } from "../components/ui.js";
 import { Bars, Columns, Donut } from "../components/charts.js";
 
 const STATUS_ORDER = ["new", "confirmed", "false_positive", "fixed", "accepted"];
@@ -49,30 +49,36 @@ export function Dashboard() {
 
     <div class="grid grid-2">
       <${Card} title=${t("dash.byStatus")}>
+        <${Hint}>${t("hint.dashStatus")}</${Hint}>
         <${Donut} label=${t("dash.byStatus")}
           segments=${STATUS_ORDER.map((status) => ({ key: status, label: t("status." + status), value: count[status], tone: "tone-" + status }))}
           onSelect=${(status) => goFindings({ status })} />
         ${overview.set_aside ? html`<p class="card-note">${t("dash.setAside", { n: t.number(overview.set_aside) })}</p>` : null}
       </${Card}>
       <${Card} title=${t("dash.byVerdict")}>
+        <${Hint}>${t("hint.dashVerdict")}</${Hint}>
         <${Donut} label=${t("dash.byVerdict")}
           segments=${["secret", "not_secret", "failed", "untriaged"].map((v) => ({
             key: v, label: t("verdict." + v), value: overview.by_verdict[v], tone: "tone-verdict-" + v }))}
           onSelect=${(verdict) => goFindings({ status: "open", verdict })} />
       </${Card}>
       <${Card} title=${t("dash.byType")}>
+        <${Hint}>${t("hint.dashType")}</${Hint}>
         <${Bars} rows=${overview.by_type.slice(0, 8).map(([rule, value]) => ({ key: rule, label: t.rule(rule), value, tone: "tone-accent" }))}
           onSelect=${(type) => goFindings({ status: "open", type })} />
       </${Card}>
       <${Card} title=${t("dash.bySource")}>
+        <${Hint}>${t("hint.dashSource")}</${Hint}>
         <${Bars} rows=${overview.by_source.slice(0, 8).map(([place, openCount, all]) => ({ key: place, label: place, value: openCount, extra: all, tone: "tone-warn" }))}
           onSelect=${(source) => goFindings({ status: "open", source })} />
       </${Card}>
       <${Card} title=${t("dash.trend")}>
+        <${Hint}>${t("hint.dashTrend")}</${Hint}>
         <${Columns} label=${t("dash.trend")}
           points=${overview.trend.map((p) => ({ value: p.findings, title: `${p.place} · ${t.date(p.started_at)}`, tick: t.day(p.started_at) }))} />
       </${Card}>
       <${Card} title=${t("dash.unreadReasons")}>
+        <${Hint}>${t("hint.dashUnread")}</${Hint}>
         <${Bars} rows=${Object.entries(overview.unread).map(([reason, value]) => ({ key: reason, label: t("reason." + reason), value, tone: "tone-muted" }))}
           empty=${t("scans.unreadEmpty")} />
       </${Card}>
@@ -83,7 +89,7 @@ export function Dashboard() {
       <ul class="list">
         ${scans.slice(0, 5).map((scan) => html`<li key=${scan.name}>
           <a class="list-row" href=${link("scans", [scan.name])}>
-            <span class="list-icon"><${Icon} name=${scan.type === "archive" ? "archive" : scan.type === "windows-share" ? "share" : "folder"} /></span>
+            <span class="list-icon"><${Icon} name=${scan.type === "archive" ? "archive" : scan.type === "folder" ? "folder" : "share"} /></span>
             <span class="list-main">
               <span class="list-title">${scan.source_name || scan.location || scan.name}</span>
               <span class="list-sub">${t.date(scan.started_at)} · ${t("dash.filesRead", { n: t.number(scan.files_read) })}</span>

@@ -27,6 +27,7 @@ from .models import (
 )
 from .sources import archive as archive_source
 from .sources import folder as folder_source
+from .sources import smb as smb_source
 
 
 @dataclass(frozen=True)
@@ -46,23 +47,39 @@ class ScanInfo:
 
 
 def scan(
-    location: Path,
+    location: str | Path,
     *,
     kind: str = registry.FOLDER,
     source: registry.Source | None = None,
+    login: tuple[str, str | None] | None = None,
     progress: Callable[[int], None] = lambda done: None,
 ) -> tuple[Path, pipeline.Scan]:
-    """Scan `location` into the data folder. Returns the findings file and the scan."""
+    """Scan `location` into the data folder. Returns the findings file and the scan.
+
+    An SMB share logs in with `login`, or with the source's account and the
+    password the keychain keeps for it.
+    """
     started = datetime.now()
-    walk = archive_source.walk if kind == registry.ARCHIVE else folder_source.walk
-    files = walk(location)
+    if kind == registry.SMB:
+        if login is None and source is not None:
+            login = (source.username, registry.password(source))
+        username, secret = login or ("", None)
+        files = smb_source.walk(str(location), username, secret)
+        place = smb_source.unc(str(location))
+        default_stem = place.rstrip("\\").rsplit("\\", 1)[-1]
+    else:
+        local = Path(location).expanduser()
+        walk = archive_source.walk if kind == registry.ARCHIVE else folder_source.walk
+        files = walk(local)
+        place = str(local.resolve())
+        default_stem = local.resolve().name
     found = pipeline.run(files, progress=progress)
     # timestamped, so a second scan never overwrites the labels of the first
-    stem = re.sub(r"[^\w.-]+", "-", source.name if source else location.resolve().name).strip("-")
+    stem = re.sub(r"[^\w.-]+", "-", source.name if source else default_stem).strip("-")
     out = _new_file(config.scans_dir(), f"{stem or 'scan'}-{started:%Y%m%d-%H%M%S}")
     write_jsonl(out, found.candidates)
     about = {
-        "location": str(location.resolve()),
+        "location": place,
         "source_id": source.id if source else "",
         "source_name": source.name if source else "",
         "type": kind,

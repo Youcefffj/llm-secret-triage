@@ -72,8 +72,10 @@ data folder are required. A model is needed to triage, and only to triage:
   QAT;
 - **or a subscription**: the `claude` or `codex` CLI, logged in. No API key.
 
-One Python dependency, [pypdf](https://pypi.org/project/pypdf/), for PDFs;
-everything else is the standard library.
+Three Python dependencies: [pypdf](https://pypi.org/project/pypdf/) for PDFs,
+[smbprotocol](https://pypi.org/project/smbprotocol/) to read SMB shares without
+mounting them, and [keyring](https://pypi.org/project/keyring/) to keep their
+passwords in the system's keychain. Everything else is the standard library.
 
 ## The web interface
 
@@ -90,7 +92,7 @@ sidebar), light or dark:
 |---|---|
 | **Dashboard** | open, confirmed and fixed findings; charts by status, by type of secret, by source, by the model's verdict, per scan; why files were not read |
 | **Findings** | every finding of every place's latest scan: search, filters, sort, select several; a panel with its context, the model's reason, a note, and its status: *new*, *confirmed*, *false positive*, *fixed*, *risk accepted*. Export the list as a CSV that opens in Excel as it is, values masked |
-| **Sources** | the places scanned again and again, saved once: a folder, a Windows share (`\\server\share`), an archive or export (OneDrive, SharePoint, Google Drive). Test the connection, *Scan now*; or scan a place once |
+| **Sources** | the places scanned again and again, saved once: a folder, a Windows share (`\\server\share`), an SMB share read over the network with an account from any system, an archive or export (OneDrive, SharePoint, Google Drive). Test the connection, *Scan now*; or scan a place once |
 | **Scans** | every scan: duration, files read, files not read and why, the triage run on it |
 | **Models** | the local model servers found on the machine (LM Studio, Ollama, llama.cpp), Claude Code, Codex: test one on a made-up finding, pick the default |
 | **Documentation** | getting started, connecting each kind of source on Windows, macOS and Linux, choosing a model, reviewing and fixing, how it works, security, the command line, questions |
@@ -401,8 +403,12 @@ on Windows, macOS and Linux, Python 3.10 and 3.13, with gitleaks fetched by
   committed.
 - **No credential is ever tried.** Nothing the tool finds is tested against the
   service it belongs to.
+- **Passwords of the sources stay in the keychain.** An SMB share's password
+  goes to Windows Credential Manager, the macOS Keychain or the Secret Service,
+  never to a file, and the application never shows it again.
 - **Raw values stay on the machine.** `scan`, `review` and `ui` talk to nothing
-  beyond it, and `setup` downloads gitleaks, nothing else. `triage` sends raw
+  beyond it but the sources they read, and `setup` downloads gitleaks, nothing
+  else. `triage` sends raw
   values to a local model server only; the `claude` and `codex` CLIs, which send
   what they get to a hosted model, are given masked values and masked context,
   through their standard input: text from the scanned files never reaches a

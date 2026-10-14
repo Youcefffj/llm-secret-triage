@@ -4,6 +4,7 @@ A source is a place to scan, saved once under a name: a folder, a Windows share,
 an archive. Its credentials, for the sources that need some, never go in here.
 """
 
+import contextlib
 import json
 import os
 import secrets
@@ -13,12 +14,14 @@ from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import config
+from . import config, vault
+from .sources import smb
 
 FOLDER = "folder"                   # a local folder, or a share already mounted
 WINDOWS_SHARE = "windows-share"     # \\server\share, read as it is on Windows
+SMB = "smb"                         # \\server\share read over the network with an account
 ARCHIVE = "archive"                 # a .zip: an export from OneDrive, SharePoint, Google Drive...
-SOURCE_TYPES = (FOLDER, WINDOWS_SHARE, ARCHIVE)
+SOURCE_TYPES = (FOLDER, WINDOWS_SHARE, SMB, ARCHIVE)
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,7 @@ class Source:
     type: str
     location: str       # a path, \\server\share, a .zip file
     created_at: str
+    username: str = ""  # SMB: the account it logs in with. its password is in the keychain
 
 
 @dataclass(frozen=True)
@@ -79,25 +83,48 @@ def source(source_id: str) -> Source:
     raise KeyError(f"no source {source_id!r}")
 
 
-def add_source(name: str, type: str, location: str) -> Source:  # noqa: A002
+def add_source(
+    name: str,
+    type: str,  # noqa: A002
+    location: str,
+    *,
+    username: str = "",
+    password: str | None = None,
+) -> Source:
+    """Save a source. Its password, if it has one, goes to the keychain, never to the file."""
     added = Source(
         id=secrets.token_hex(4),
         name=_required(name, "name"),
         type=_type(type),
         location=_required(location, "location"),
         created_at=datetime.now().isoformat(timespec="seconds"),
+        username=(username or "").strip(),
     )
+    if password:
+        vault.store(added.id, password)
     _write("sources.json", [asdict(entry) for entry in sources()] + [asdict(added)])
     return added
 
 
-def update_source(source_id: str, *, name: str, type: str, location: str) -> Source:  # noqa: A002
+def update_source(
+    source_id: str,
+    *,
+    name: str,
+    type: str,  # noqa: A002
+    location: str,
+    username: str = "",
+    password: str | None = None,
+) -> Source:
+    """Change a source. No password given: the one in the keychain stays."""
     updated = replace(
         source(source_id),
         name=_required(name, "name"),
         type=_type(type),
         location=_required(location, "location"),
+        username=(username or "").strip(),
     )
+    if password:
+        vault.store(source_id, password)
     _write(
         "sources.json",
         [asdict(updated if entry.id == source_id else entry) for entry in sources()],
@@ -108,6 +135,14 @@ def update_source(source_id: str, *, name: str, type: str, location: str) -> Sou
 def remove_source(source_id: str) -> None:
     source(source_id)  # KeyError if there is none
     _write("sources.json", [asdict(entry) for entry in sources() if entry.id != source_id])
+    # no keychain: nothing could have been kept in it
+    with contextlib.suppress(vault.VaultError):
+        vault.forget(source_id)
+
+
+def password(found: Source) -> str | None:
+    """The source's password, from the keychain. None if it has none."""
+    return vault.fetch(found.id) if found.type == SMB else None
 
 
 def _required(value: str, what: str) -> str:
@@ -123,8 +158,16 @@ def _type(value: str) -> str:
     return value
 
 
-def check(type: str, location: str) -> Check:  # noqa: A002
+def check(
+    type: str,  # noqa: A002
+    location: str,
+    username: str = "",
+    secret: str | None = None,
+) -> Check:
     """Can this machine read the place? Checked before saving, and before each scan."""
+    if type == SMB:
+        reach = smb.check(location, username, secret)
+        return Check(reach.ok, reach.reason, reach.detail)
     path = Path(location.strip()).expanduser()
     if type == WINDOWS_SHARE and sys.platform != "win32":
         if not path.is_dir():

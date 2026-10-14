@@ -56,6 +56,14 @@ export const ARTICLES = [
         ["h", "A Windows share"],
         ["p", "On Windows, give the share's address as it is: `\\\\server\\share\\folder`. It is read with the rights of the Windows account running secret-triage: run it as an account that may read the share, a service account for instance."],
         ["note", "Use the share's address rather than a mapped drive letter (Z:): letters exist only in the session that mapped them."],
+        ["h", "A network share (SMB), without mounting it"],
+        ["p", "From Windows, macOS or Linux, give the share's address (`\\\\server\\share\\folder` or `smb://server/share/folder`), an account and its password. Nothing is mounted: each file is read over the network, once."],
+        ["ul", [
+          "The account: `CORP\\user` or `user@corp.local`. Ask for a **read-only** account set aside for the audit.",
+          "The password is kept in this machine's keychain (Credential Manager on Windows, Keychain on macOS, Secret Service on Linux), never in a file, and never shown again.",
+          "The server must answer on port 445, the SMB port.",
+        ]],
+        ["note", "A Linux server without a desktop session may have no keychain: start one (gnome-keyring), or mount the share and add it as a Folder."],
         ["h", "A share on macOS"],
         ["ol", [
           "In the Finder, **Go › Connect to Server** (⌘K), type `smb://server/share`, log in.",
@@ -91,6 +99,14 @@ export const ARTICLES = [
         ["h", "Un partage Windows"],
         ["p", "Sous Windows, donnez l'adresse du partage telle quelle : `\\\\serveur\\partage\\dossier`. Il est lu avec les droits du compte Windows qui fait tourner secret-triage : lancez-le avec un compte autorisé à lire le partage, un compte de service par exemple."],
         ["note", "Utilisez l'adresse du partage plutôt qu'une lettre de lecteur (Z:) : une lettre n'existe que dans la session qui l'a connectée."],
+        ["h", "Un partage réseau (SMB), sans le monter"],
+        ["p", "Depuis Windows, macOS ou Linux, donnez l'adresse du partage (`\\\\serveur\\partage\\dossier` ou `smb://serveur/partage/dossier`), un compte et son mot de passe. Rien n'est monté : chaque fichier est lu par le réseau, une fois."],
+        ["ul", [
+          "Le compte : `CORP\\utilisateur` ou `utilisateur@corp.local`. Demandez un compte **en lecture seule** dédié à l'audit.",
+          "Le mot de passe est gardé dans le trousseau de ce poste (gestionnaire d'identifiants sous Windows, Trousseau sous macOS, Secret Service sous Linux), jamais dans un fichier, et n'est plus jamais affiché.",
+          "Le serveur doit répondre sur le port 445, celui de SMB.",
+        ]],
+        ["note", "Un serveur Linux sans session graphique peut ne pas avoir de trousseau : démarrez-en un (gnome-keyring), ou montez le partage et ajoutez-le comme Dossier."],
         ["h", "Un partage sous macOS"],
         ["ol", [
           "Dans le Finder, **Aller › Se connecter au serveur** (⌘K), tapez `smb://serveur/partage`, identifiez-vous.",

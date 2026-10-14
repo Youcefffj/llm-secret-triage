@@ -5,6 +5,7 @@ import { link } from "../lib/route.js";
 import {
   Button, Card, Context, Drawer, Empty, ErrorNote, Icon, Loading, PageHeader, Rich,
   StatusBadge, VerdictBadge,
+  Hint,
 } from "../components/ui.js";
 
 export const STATUSES = ["new", "confirmed", "false_positive", "fixed", "accepted"];
@@ -113,9 +114,10 @@ export function Findings({ route }) {
 
   return html`
     <${PageHeader} title=${t("findings.title")} subtitle=${t("findings.subtitle")}>
-      <${Button} icon="sparkle" onClick=${askModel} title=${t("findings.askModelHelp")}>${t("findings.askModel")}</${Button}>
+      <${Button} icon="verdict" onClick=${askModel} title=${t("findings.askModelHelp")}>${t("findings.askModel")}</${Button}>
       <${Button} icon="download" onClick=${exportCsv} disabled=${!shown.length} title=${t("findings.exportHelp")}>${t("findings.export")}</${Button}>
     </${PageHeader}>
+    <${Hint}>${t("hint.findings")}</${Hint}>
 
     <div class="filters">
       <div class="search">
@@ -249,6 +251,7 @@ export function FindingDrawer({ finding, all, onClose, onStatus, onNote, busy })
 
     <section class="detail-section">
       <h3>${t("detail.model")}</h3>
+      <${Hint}>${t("hint.detailModel")}</${Hint}>
       ${verdict ? html`<div class="model-view">
         <${VerdictBadge} verdict=${verdict} />
         <p>${hide(verdict.reason || verdict.error || "")}</p>

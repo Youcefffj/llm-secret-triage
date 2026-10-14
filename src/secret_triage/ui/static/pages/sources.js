@@ -4,6 +4,7 @@ import { api, post, useApp } from "../lib/core.js";
 import { link } from "../lib/route.js";
 import {
   Button, Callout, Card, Drawer, Empty, ErrorNote, Field, Icon, Loading, PageHeader,
+  Hint,
 } from "../components/ui.js";
 
 // what a successful check found, worded for the kind of place
@@ -14,6 +15,7 @@ function reachable(t, type, detail) {
 export const TYPES = [
   ["folder", "folder"],
   ["windows-share", "share"],
+  ["smb", "share"],
   ["archive", "archive"],
 ];
 const TYPE_ICON = Object.fromEntries(TYPES);
@@ -48,6 +50,7 @@ export function Sources({ route }) {
     <${PageHeader} title=${t("sources.title")} subtitle=${t("sources.subtitle")}>
       <${Button} kind="primary" icon="plus" onClick=${() => setEditing({})}>${t("sources.add")}</${Button}>
     </${PageHeader}>
+    <${Hint}>${t("hint.sources")}</${Hint}>
 
     ${!sources.length ? html`<${Card}><${Empty} icon="sources" title=${t("sources.empty")}
         action=${html`<${Button} kind="primary" icon="plus" onClick=${() => setEditing({})}>${t("sources.add")}</${Button}>`} /></${Card}>`
@@ -86,12 +89,14 @@ function QuickScan() {
   const { t, toast, watchJob } = useApp();
   const [type, setType] = useState("folder");
   const [location, setLocation] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const run = async (event) => {
     event.preventDefault();
     setBusy(true);
     try {
-      await post("scans", { type, location });
+      await post("scans", { type, location, username, password });
       watchJob();
     } catch (failure) {
       toast(t("common.error", { message: failure.message }), "danger");
@@ -107,6 +112,11 @@ function QuickScan() {
       </select>
       <input type="text" required aria-label=${t("sources.location")} placeholder=${t(`type.${type}.placeholder`)}
         value=${location} onInput=${(e) => setLocation(e.target.value)} />
+      ${type === "smb" ? html`
+        <input type="text" aria-label=${t("sources.username")} placeholder=${t("sources.username")}
+          value=${username} onInput=${(e) => setUsername(e.target.value)} autocomplete="off" />
+        <input type="password" aria-label=${t("sources.password")} placeholder=${t("sources.password")}
+          value=${password} onInput=${(e) => setPassword(e.target.value)} autocomplete="new-password" />` : null}
       <${Button} kind="primary" icon="play" type="submit" busy=${busy}>${t("sources.scan")}</${Button}>
     </form>
   </${Card}>`;
@@ -117,15 +127,17 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
   const [type, setType] = useState(source?.type || "folder");
   const [name, setName] = useState(source?.name || "");
   const [location, setLocation] = useState(source?.location || "");
+  const [username, setUsername] = useState(source?.username || "");
+  const [password, setPassword] = useState("");
   const [check, setCheck] = useState(null);
   const [busy, setBusy] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  useEffect(() => setCheck(null), [type, location]);
+  useEffect(() => setCheck(null), [type, location, username, password]);
 
   const runCheck = async () => {
     setBusy("check");
     try {
-      setCheck(await post("sources/check", { type, location }));
+      setCheck(await post("sources/check", { type, location, username, password, id: source?.id }));
     } catch (failure) {
       setCheck({ ok: false, reason: "", detail: failure.message });
     } finally {
@@ -135,7 +147,7 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
   const save = async (andScan) => {
     setBusy(andScan ? "scan" : "save");
     try {
-      const body = { name, type, location };
+      const body = { name, type, location, username: type === "smb" ? username : "", password: type === "smb" ? password : "" };
       const saved = source ? await post(`sources/${source.id}`, body) : await post("sources", body);
       onSaved(saved, andScan);
     } catch (failure) {
@@ -186,6 +198,16 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
         <${Button} icon="check" busy=${busy === "check"} disabled=${!location.trim()} onClick=${runCheck}>${t("common.test")}</${Button}>
       </div>
     </${Field}>
+    ${type === "smb" ? html`
+      <${Field} label=${t("sources.username")} htmlFor="source-username">
+        <input id="source-username" type="text" value=${username} placeholder=${t("sources.usernamePlaceholder")}
+          autocomplete="off" onInput=${(e) => setUsername(e.target.value)} />
+      </${Field}>
+      <${Field} label=${t("sources.password")} htmlFor="source-password"
+        help=${source?.has_password ? t("sources.passwordKept") : t("sources.passwordHelp")}>
+        <input id="source-password" type="password" value=${password} autocomplete="new-password"
+          onInput=${(e) => setPassword(e.target.value)} />
+      </${Field}>` : null}
     ${check ? check.ok
       ? html`<${Callout} kind="success" icon="check">${reachable(t, type, check.detail)}</${Callout}>`
       : html`<${Callout} kind="danger" icon="alert">${check.reason ? t("check." + check.reason) : ""} <span class="mono">${check.detail}</span></${Callout}>`
