@@ -660,3 +660,8 @@ _READERS: dict[str, Callable[[bytes], str]] = {
     ".csv": _csv,
     ".tsv": _csv,
 }
+
+# files a diff shows nothing readable of: what a git source sends through extraction
+DOCUMENTS = frozenset(_READERS) | {
+    ".doc", ".dot", ".xls", ".xlt", ".ppt", ".pot", ".pps", ".msg", ".zip",
+}

@@ -8,7 +8,7 @@ import pytest
 
 from secret_triage import pipeline, registry, workspace
 from secret_triage.models import read_jsonl
-from secret_triage.sources import confluence
+from secret_triage.sources import confluence, web
 
 TOKEN = "made-up-token"
 PAGE_V3 = (
@@ -106,9 +106,10 @@ def test_a_check_says_as_whom_or_why_not(server):
     assert confluence.check("confluence.corp", "", TOKEN).reason == "not-confluence"
 
 
-def test_cloud_logs_in_with_an_email_and_a_token():
-    client = confluence.Client("https://corp.atlassian.net/wiki", "me@corp.com", "tok")
-    assert client.auth == "Basic " + base64.b64encode(b"me@corp.com:tok").decode()
+def test_cloud_logs_in_with_an_email_and_a_token_data_center_with_a_token_alone():
+    cloud = web.Api("https://corp.atlassian.net/wiki", "me@corp.com", "tok", missing="x")
+    assert cloud.auth == "Basic " + base64.b64encode(b"me@corp.com:tok").decode()
+    assert web.Api("https://wiki.corp", "", "tok", missing="x").auth == "Bearer tok"
 
 
 def test_every_kind_of_content_of_every_space_is_read(server):

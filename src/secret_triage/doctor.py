@@ -67,6 +67,16 @@ def checks(base_url: str = config.LOCAL_BASE_URL, model: str | None = None) -> l
             fix=f"load {model} in your model server, or pick one of the models it serves",
         )
     )
+    git = shutil.which("git")
+    found.append(
+        Check(
+            "git",
+            git is not None,
+            required=False,
+            detail=git or "not found",
+            fix="install git to scan Git repositories and Bitbucket",
+        )
+    )
     for cli in ("claude", "codex"):
         path = shutil.which(cli)
         found.append(

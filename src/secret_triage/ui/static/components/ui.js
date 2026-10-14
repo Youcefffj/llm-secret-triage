@@ -37,6 +37,7 @@ const PATHS = {
   menu: "M4 6h16M4 12h16M4 18h16",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   note: "M5 4h14v16H5zM9 8h6M9 12h6M9 16h3",
+  code: "M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14",
 };
 
 export function Icon({ name, size = 18 }) {

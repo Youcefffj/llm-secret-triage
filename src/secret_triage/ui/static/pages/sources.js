@@ -9,7 +9,10 @@ import {
 
 // what a successful check found, worded for the kind of place
 function reachable(t, type, detail) {
-  const key = { archive: "sources.okArchive", confluence: "sources.okConfluence" }[type] || "sources.okFolder";
+  const key = {
+    archive: "sources.okArchive", confluence: "sources.okConfluence",
+    git: "sources.okGit", bitbucket: "sources.okBitbucket",
+  }[type] || "sources.okFolder";
   return t(key, { n: detail });
 }
 
@@ -19,9 +22,25 @@ export const TYPES = [
   ["smb", "share"],
   ["archive", "archive"],
   ["confluence", "docs"],
+  ["git", "code"],
+  ["bitbucket", "code"],
 ];
+
+// the kinds that log in: what their account, secret and scope fields are called
+const LOGIN = {
+  smb: { user: "sources.username", userPlaceholder: "sources.usernamePlaceholder",
+    secret: "sources.password", secretHelp: "sources.passwordHelp" },
+  confluence: { user: "sources.confluenceAccount", userHelp: "sources.confluenceAccountHelp",
+    userPlaceholder: "sources.emailPlaceholder", secret: "sources.token", secretHelp: "sources.tokenHelp",
+    scope: "sources.scope" },
+  git: { user: "sources.gitAccount", userHelp: "sources.gitAccountHelp",
+    userPlaceholder: "sources.gitAccountPlaceholder", secret: "sources.gitToken", secretHelp: "sources.tokenHelp" },
+  bitbucket: { user: "sources.bitbucketAccount", userHelp: "sources.bitbucketAccountHelp",
+    userPlaceholder: "sources.emailPlaceholder", secret: "sources.token", secretHelp: "sources.tokenHelp",
+    scope: "sources.projects" },
+};
 // what can be scanned once without saving it: what needs no token
-const QUICK_TYPES = TYPES.filter(([id]) => id !== "confluence");
+const QUICK_TYPES = TYPES.filter(([id]) => !["confluence", "git", "bitbucket"].includes(id));
 const TYPE_ICON = Object.fromEntries(TYPES);
 
 export function Sources({ route }) {
@@ -156,7 +175,7 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
         name, type, location,
         username: needsLogin ? username : "",
         password: needsLogin ? password : "",
-        scope: type === "confluence" ? scope : "",
+        scope: login?.scope ? scope : "",
       };
       const saved = source ? await post(`sources/${source.id}`, body) : await post("sources", body);
       onSaved(saved, andScan);
@@ -176,7 +195,8 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
     }
   };
   const ready = name.trim() && location.trim();
-  const needsLogin = type === "smb" || type === "confluence";
+  const login = LOGIN[type];
+  const needsLogin = Boolean(login);
 
   return html`<${Drawer} title=${source ? source.name : t("sources.add")} onClose=${onClose}
     footer=${html`
@@ -209,30 +229,20 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
         <${Button} icon="check" busy=${busy === "check"} disabled=${!location.trim()} onClick=${runCheck}>${t("common.test")}</${Button}>
       </div>
     </${Field}>
-    ${type === "confluence" ? html`
-      <${Field} label=${t("sources.confluenceAccount")} htmlFor="source-username" help=${t("sources.confluenceAccountHelp")}>
-        <input id="source-username" type="text" value=${username} placeholder="me@company.com"
+    ${login ? html`
+      <${Field} label=${t(login.user)} htmlFor="source-username" help=${login.userHelp ? t(login.userHelp) : ""}>
+        <input id="source-username" type="text" value=${username} placeholder=${t(login.userPlaceholder)}
           autocomplete="off" onInput=${(e) => setUsername(e.target.value)} />
       </${Field}>
-      <${Field} label=${t("sources.token")} htmlFor="source-password"
-        help=${source?.has_password ? t("sources.passwordKept") : t("sources.tokenHelp")}>
+      <${Field} label=${t(login.secret)} htmlFor="source-password"
+        help=${source?.has_password ? t("sources.passwordKept") : t(login.secretHelp)}>
         <input id="source-password" type="password" value=${password} autocomplete="new-password"
           onInput=${(e) => setPassword(e.target.value)} />
       </${Field}>
-      <${Field} label=${t("sources.scope")} htmlFor="source-scope" help=${t("sources.scopeHelp")}>
-        <input id="source-scope" type="text" value=${scope} placeholder=${t("sources.scopePlaceholder")}
+      ${login.scope ? html`<${Field} label=${t(login.scope)} htmlFor="source-scope" help=${t(login.scope + "Help")}>
+        <input id="source-scope" type="text" value=${scope} placeholder=${t(login.scope + "Placeholder")}
           onInput=${(e) => setScope(e.target.value)} />
-      </${Field}>` : null}
-    ${type === "smb" ? html`
-      <${Field} label=${t("sources.username")} htmlFor="source-username">
-        <input id="source-username" type="text" value=${username} placeholder=${t("sources.usernamePlaceholder")}
-          autocomplete="off" onInput=${(e) => setUsername(e.target.value)} />
-      </${Field}>
-      <${Field} label=${t("sources.password")} htmlFor="source-password"
-        help=${source?.has_password ? t("sources.passwordKept") : t("sources.passwordHelp")}>
-        <input id="source-password" type="password" value=${password} autocomplete="new-password"
-          onInput=${(e) => setPassword(e.target.value)} />
-      </${Field}>` : null}
+      </${Field}>` : null}` : null}
     ${check ? check.ok
       ? html`<${Callout} kind="success" icon="check">${reachable(t, type, check.detail)}</${Callout}>`
       : html`<${Callout} kind="danger" icon="alert">${check.reason ? t("check." + check.reason) : ""} <span class="mono">${check.detail}</span></${Callout}>`

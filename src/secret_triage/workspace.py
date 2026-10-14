@@ -9,6 +9,7 @@
 import hashlib
 import json
 import re
+import tempfile
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,9 +27,12 @@ from .models import (
     write_jsonl,
     write_run,
 )
+from .scanners import gitleaks
 from .sources import archive as archive_source
+from .sources import bitbucket as bitbucket_source
 from .sources import confluence as confluence_source
 from .sources import folder as folder_source
+from .sources import git as git_source
 from .sources import smb as smb_source
 
 
@@ -65,6 +69,7 @@ def scan(
     if kind in registry.WITH_SECRET and login is None and source is not None:
         login = (source.username, registry.password(source))
     username, secret = login or ("", None)
+    files = None
     if kind == registry.SMB:
         files = smb_source.walk(str(location), username, secret)
         place = smb_source.unc(str(location))
@@ -74,13 +79,23 @@ def scan(
         files = confluence_source.walk(str(location), username, secret, scope)
         place = str(location).strip().rstrip("/")
         default_stem = urllib.parse.urlparse(place).hostname or "confluence"
+    elif kind in (registry.GIT, registry.BITBUCKET):
+        place = str(location).strip()
+        if kind == registry.GIT:
+            repos = [bitbucket_source.Repository(git_source.label(place), place)]
+        else:
+            scope = source.scope if source else ""
+            repos = bitbucket_source.repositories(place, username, secret, scope)
+        found = _repositories(repos, username, secret, progress)
+        default_stem = git_source.label(place).replace("/", "-")
     else:
         local = Path(location).expanduser()
         walk = archive_source.walk if kind == registry.ARCHIVE else folder_source.walk
         files = walk(local)
         place = str(local.resolve())
         default_stem = local.resolve().name
-    found = pipeline.run(files, progress=progress)
+    if files is not None:
+        found = pipeline.run(files, progress=progress)
     # timestamped, so a second scan never overwrites the labels of the first
     stem = re.sub(r"[^\w.-]+", "-", source.name if source else default_stem).strip("-")
     out = _new_file(config.scans_dir(), f"{stem or 'scan'}-{started:%Y%m%d-%H%M%S}")
@@ -106,6 +121,33 @@ def scan(
             encoding="utf-8",
         )
     return out, found
+
+
+def _repositories(
+    repos: list[bitbucket_source.Repository],
+    username: str,
+    secret: str | None,
+    progress: Callable[[int], None],
+) -> pipeline.Scan:
+    """Each repository cloned to a temporary folder, its history and documents read, deleted."""
+    candidates, unread, read = [], [], 0
+    for repo in repos:
+        folder = Path(tempfile.mkdtemp(prefix="secret-triage-git-"))
+        try:
+            try:
+                git_source.clone(repo.clone_url, username, secret, folder / "repo")
+            except git_source.GitError as error:
+                unread.append(pipeline.Unread(repo.label, pipeline.CANNOT_OPEN, error.detail))
+                continue
+            candidates += gitleaks.scan_git(folder / "repo", repo.label)
+            documents = pipeline.run(git_source.documents(folder / "repo", repo.label), progress)
+            candidates += documents.candidates
+            read += documents.read
+            unread += documents.unread
+        finally:
+            git_source.remove(folder)
+    candidates.sort(key=lambda candidate: (candidate.path, candidate.line))
+    return pipeline.Scan(candidates, read, unread)
 
 
 def unread(scan_file: Path) -> list[pipeline.Unread]:

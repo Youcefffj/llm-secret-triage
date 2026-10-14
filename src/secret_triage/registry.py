@@ -15,16 +15,19 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config, vault
-from .sources import confluence, smb
+from .sources import bitbucket, confluence, smb
+from .sources import git as git_source
 
 FOLDER = "folder"                   # a local folder, or a share already mounted
 WINDOWS_SHARE = "windows-share"     # \\server\share, read as it is on Windows
 SMB = "smb"                         # \\server\share read over the network with an account
 ARCHIVE = "archive"                 # a .zip: an export from OneDrive, SharePoint, Google Drive...
 CONFLUENCE = "confluence"           # a Confluence, Cloud or Data Center, through its API
-SOURCE_TYPES = (FOLDER, WINDOWS_SHARE, SMB, ARCHIVE, CONFLUENCE)
+GIT = "git"                         # one Git repository, any host, its whole history
+BITBUCKET = "bitbucket"             # every repository of a Bitbucket, Cloud or Data Center
+SOURCE_TYPES = (FOLDER, WINDOWS_SHARE, SMB, ARCHIVE, CONFLUENCE, GIT, BITBUCKET)
 # the kinds that log in: their password or token is in the keychain
-WITH_SECRET = (SMB, CONFLUENCE)
+WITH_SECRET = (SMB, CONFLUENCE, GIT, BITBUCKET)
 
 
 @dataclass(frozen=True)
@@ -35,7 +38,7 @@ class Source:
     location: str       # a path, \\server\share, a .zip file
     created_at: str
     username: str = ""  # the account it logs in with (SMB, a Confluence Cloud email)
-    scope: str = ""     # Confluence: the space keys to read, comma-separated; empty, all
+    scope: str = ""     # space keys (Confluence), project keys (Bitbucket); empty, all
 
 
 @dataclass(frozen=True)
@@ -179,6 +182,12 @@ def check(
     if type == CONFLUENCE:
         reached = confluence.check(location, username, secret)
         return Check(reached.ok, reached.reason, reached.detail)
+    if type == GIT:
+        answered = git_source.check(location, username, secret)
+        return Check(answered.ok, answered.reason, answered.detail)
+    if type == BITBUCKET:
+        listed = bitbucket.check(location, username, secret)
+        return Check(listed.ok, listed.reason, listed.detail)
     path = Path(location.strip()).expanduser()
     if type == WINDOWS_SHARE and sys.platform != "win32":
         if not path.is_dir():

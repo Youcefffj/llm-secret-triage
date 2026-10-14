@@ -69,6 +69,64 @@ def scan(documents: Sequence[tuple[str, str]]) -> list[Candidate]:
     return parse_report(result.stdout, documents)
 
 
+def scan_git(repo: Path, label: str) -> list[Candidate]:
+    """Every finding in every commit of every branch of the clone at `repo`.
+
+    A finding's path is `<label>/<file>@<commit>`: the commit that added the
+    value, which may have been removed since. Its context comes from the file as
+    it was in that commit.
+    """
+    result = subprocess.run(
+        [
+            find_binary(), "git", str(repo),
+            "--config", str(_CONFIG),
+            "--log-opts", "--all",  # every branch, not only the checked-out one
+            "--report-format", "json",
+            "--report-path", "-",
+            "--exit-code", "0",
+            "--no-banner",
+            "--log-level", "error",
+        ],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if result.returncode != 0:
+        raise GitleaksError(result.stderr.strip() or f"gitleaks exited with {result.returncode}")
+    candidates: dict[tuple[str, int, str], Candidate] = {}
+    for finding in json.loads(result.stdout or "[]"):
+        commit, file = finding.get("Commit", ""), finding["File"]
+        path = f"{label}/{file}@{commit[:8]}"
+        line, secret = finding["StartLine"], finding["Secret"]
+        if (path, line, secret) in candidates:
+            continue
+        content = _at_commit(repo, commit, file)
+        context = _context(content, _line_starts(content), line, secret) if content else None
+        candidates[path, line, secret] = Candidate(
+            id=hashlib.sha256(f"{path}:{line}:{secret}".encode()).hexdigest()[:16],
+            detector="gitleaks",
+            source="git",
+            path=path,
+            line=line,
+            rule=finding["RuleID"],
+            match=secret,
+            context=context if context is not None else finding["Match"],
+        )
+    return sorted(candidates.values(), key=lambda candidate: (candidate.path, candidate.line))
+
+
+def _at_commit(repo: Path, commit: str, file: str) -> str:
+    """The file as it was in `commit`, or nothing if git can't say."""
+    git = shutil.which("git")
+    if not git or not commit:
+        return ""
+    shown = subprocess.run(
+        [git, "-C", str(repo), "show", f"{commit}:{file}"],
+        capture_output=True,
+    )
+    return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else ""
+
+
 def parse_report(report: str, documents: Sequence[tuple[str, str]]) -> list[Candidate]:
     """Turn gitleaks' JSON report on `documents`, written as <index>.txt, into Candidates."""
     candidates: dict[tuple[str, int, str], Candidate] = {}
