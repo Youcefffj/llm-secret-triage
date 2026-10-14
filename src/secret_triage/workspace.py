@@ -33,6 +33,7 @@ from .sources import bitbucket as bitbucket_source
 from .sources import confluence as confluence_source
 from .sources import folder as folder_source
 from .sources import git as git_source
+from .sources import sharepoint as sharepoint_source
 from .sources import smb as smb_source
 
 
@@ -79,6 +80,11 @@ def scan(
         files = confluence_source.walk(str(location), username, secret, scope)
         place = str(location).strip().rstrip("/")
         default_stem = urllib.parse.urlparse(place).hostname or "confluence"
+    elif kind == registry.SHAREPOINT:
+        tenant = source.tenant if source else ""
+        files = sharepoint_source.walk(str(location), tenant, username, secret)
+        place = str(location).strip().rstrip("/")
+        default_stem = place.rsplit("/", 1)[-1] or "sharepoint"
     elif kind in (registry.GIT, registry.BITBUCKET):
         place = str(location).strip()
         if kind == registry.GIT:

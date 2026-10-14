@@ -11,7 +11,7 @@ import {
 function reachable(t, type, detail) {
   const key = {
     archive: "sources.okArchive", confluence: "sources.okConfluence",
-    git: "sources.okGit", bitbucket: "sources.okBitbucket",
+    git: "sources.okGit", bitbucket: "sources.okBitbucket", sharepoint: "sources.okSharepoint",
   }[type] || "sources.okFolder";
   return t(key, { n: detail });
 }
@@ -24,6 +24,7 @@ export const TYPES = [
   ["confluence", "docs"],
   ["git", "code"],
   ["bitbucket", "code"],
+  ["sharepoint", "cloud"],
 ];
 
 // the kinds that log in: what their account, secret and scope fields are called
@@ -38,9 +39,11 @@ const LOGIN = {
   bitbucket: { user: "sources.bitbucketAccount", userHelp: "sources.bitbucketAccountHelp",
     userPlaceholder: "sources.emailPlaceholder", secret: "sources.token", secretHelp: "sources.tokenHelp",
     scope: "sources.projects" },
+  sharepoint: { tenant: "sources.tenant", user: "sources.clientId", userHelp: "sources.clientIdHelp",
+    userPlaceholder: "sources.guidPlaceholder", secret: "sources.clientSecret", secretHelp: "sources.clientSecretHelp" },
 };
 // what can be scanned once without saving it: what needs no token
-const QUICK_TYPES = TYPES.filter(([id]) => !["confluence", "git", "bitbucket"].includes(id));
+const QUICK_TYPES = TYPES.filter(([id]) => !LOGIN[id] || id === "smb");
 const TYPE_ICON = Object.fromEntries(TYPES);
 
 export function Sources({ route }) {
@@ -153,15 +156,18 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
   const [username, setUsername] = useState(source?.username || "");
   const [password, setPassword] = useState("");
   const [scope, setScope] = useState(source?.scope || "");
+  const [tenant, setTenant] = useState(source?.tenant || "");
   const [check, setCheck] = useState(null);
   const [busy, setBusy] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  useEffect(() => setCheck(null), [type, location, username, password, scope]);
+  useEffect(() => setCheck(null), [type, location, username, password, scope, tenant]);
 
   const runCheck = async () => {
     setBusy("check");
     try {
-      setCheck(await post("sources/check", { type, location, username: needsLogin ? username : "", password, id: source?.id }));
+      setCheck(await post("sources/check", {
+        type, location, username: needsLogin ? username : "", password, tenant, id: source?.id,
+      }));
     } catch (failure) {
       setCheck({ ok: false, reason: "", detail: failure.message });
     } finally {
@@ -176,6 +182,7 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
         username: needsLogin ? username : "",
         password: needsLogin ? password : "",
         scope: login?.scope ? scope : "",
+        tenant: login?.tenant ? tenant : "",
       };
       const saved = source ? await post(`sources/${source.id}`, body) : await post("sources", body);
       onSaved(saved, andScan);
@@ -229,6 +236,10 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
         <${Button} icon="check" busy=${busy === "check"} disabled=${!location.trim()} onClick=${runCheck}>${t("common.test")}</${Button}>
       </div>
     </${Field}>
+    ${login?.tenant ? html`<${Field} label=${t(login.tenant)} htmlFor="source-tenant" help=${t(login.tenant + "Help")}>
+        <input id="source-tenant" type="text" class="mono" value=${tenant} placeholder=${t(login.tenant + "Placeholder")}
+          autocomplete="off" onInput=${(e) => setTenant(e.target.value)} />
+      </${Field}>` : null}
     ${login ? html`
       <${Field} label=${t(login.user)} htmlFor="source-username" help=${login.userHelp ? t(login.userHelp) : ""}>
         <input id="source-username" type="text" value=${username} placeholder=${t(login.userPlaceholder)}

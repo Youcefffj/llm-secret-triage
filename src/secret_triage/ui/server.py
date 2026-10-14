@@ -250,6 +250,7 @@ class Handler(BaseHTTPRequestHandler):
             username=str(body.get("username") or ""),
             password=body.get("password") or None,
             scope=str(body.get("scope") or ""),
+            tenant=str(body.get("tenant") or ""),
         )
         self._json(HTTPStatus.CREATED, asdict(added))
 
@@ -261,7 +262,11 @@ class Handler(BaseHTTPRequestHandler):
             if not secret and body.get("id"):  # a source being edited: its kept password
                 secret = registry.password(registry.source(str(body["id"])))
             check = registry.check(
-                kind, str(body.get("location", "")), str(body.get("username") or ""), secret
+                kind,
+                str(body.get("location", "")),
+                str(body.get("username") or ""),
+                secret,
+                str(body.get("tenant") or ""),
             )
             self._json(HTTPStatus.OK, asdict(check))
             return
@@ -277,6 +282,7 @@ class Handler(BaseHTTPRequestHandler):
                 username=str(body.get("username", source.username) or ""),
                 password=body.get("password") or None,
                 scope=str(body.get("scope", source.scope) or ""),
+                tenant=str(body.get("tenant", source.tenant) or ""),
             )
             self._json(HTTPStatus.OK, asdict(updated))
         elif action == "delete":
@@ -284,7 +290,11 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, {"ok": True})
         elif action == "check":
             check = registry.check(
-                source.type, source.location, source.username, registry.password(source)
+                source.type,
+                source.location,
+                source.username,
+                registry.password(source),
+                source.tenant,
             )
             self._json(HTTPStatus.OK, asdict(check))
         elif action == "scan":

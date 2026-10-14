@@ -11,7 +11,7 @@ import { FindingDrawer, shortPath } from "./findings.js";
 
 const TYPE_ICON = {
   folder: "folder", "windows-share": "share", smb: "share", archive: "archive", confluence: "docs",
-  git: "code", bitbucket: "code",
+  git: "code", bitbucket: "code", sharepoint: "cloud",
 };
 
 export function Scans({ route }) {

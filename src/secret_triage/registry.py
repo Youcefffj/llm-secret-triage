@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config, vault
-from .sources import bitbucket, confluence, smb
+from .sources import bitbucket, confluence, sharepoint, smb
 from .sources import git as git_source
 
 FOLDER = "folder"                   # a local folder, or a share already mounted
@@ -25,9 +25,10 @@ ARCHIVE = "archive"                 # a .zip: an export from OneDrive, SharePoin
 CONFLUENCE = "confluence"           # a Confluence, Cloud or Data Center, through its API
 GIT = "git"                         # one Git repository, any host, its whole history
 BITBUCKET = "bitbucket"             # every repository of a Bitbucket, Cloud or Data Center
-SOURCE_TYPES = (FOLDER, WINDOWS_SHARE, SMB, ARCHIVE, CONFLUENCE, GIT, BITBUCKET)
-# the kinds that log in: their password or token is in the keychain
-WITH_SECRET = (SMB, CONFLUENCE, GIT, BITBUCKET)
+SHAREPOINT = "sharepoint"           # a SharePoint, Teams or OneDrive site, through Microsoft Graph
+SOURCE_TYPES = (FOLDER, WINDOWS_SHARE, SMB, ARCHIVE, CONFLUENCE, GIT, BITBUCKET, SHAREPOINT)
+# the kinds that log in: their password, token or secret is in the keychain
+WITH_SECRET = (SMB, CONFLUENCE, GIT, BITBUCKET, SHAREPOINT)
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class Source:
     created_at: str
     username: str = ""  # the account it logs in with (SMB, a Confluence Cloud email)
     scope: str = ""     # space keys (Confluence), project keys (Bitbucket); empty, all
+    tenant: str = ""    # SharePoint: the Entra ID tenant; `username` is the application's ID
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,7 @@ def add_source(
     username: str = "",
     password: str | None = None,
     scope: str = "",
+    tenant: str = "",
 ) -> Source:
     """Save a source. Its password, if it has one, goes to the keychain, never to the file."""
     added = Source(
@@ -108,6 +111,7 @@ def add_source(
         created_at=datetime.now().isoformat(timespec="seconds"),
         username=(username or "").strip(),
         scope=(scope or "").strip(),
+        tenant=(tenant or "").strip(),
     )
     if password:
         vault.store(added.id, password)
@@ -124,6 +128,7 @@ def update_source(
     username: str = "",
     password: str | None = None,
     scope: str = "",
+    tenant: str = "",
 ) -> Source:
     """Change a source. No password given: the one in the keychain stays."""
     updated = replace(
@@ -133,6 +138,7 @@ def update_source(
         location=_required(location, "location"),
         username=(username or "").strip(),
         scope=(scope or "").strip(),
+        tenant=(tenant or "").strip(),
     )
     if password:
         vault.store(source_id, password)
@@ -174,6 +180,7 @@ def check(
     location: str,
     username: str = "",
     secret: str | None = None,
+    tenant: str = "",
 ) -> Check:
     """Can this machine read the place? Checked before saving, and before each scan."""
     if type == SMB:
@@ -188,6 +195,9 @@ def check(
     if type == BITBUCKET:
         listed = bitbucket.check(location, username, secret)
         return Check(listed.ok, listed.reason, listed.detail)
+    if type == SHAREPOINT:
+        found = sharepoint.check(location, tenant, username, secret)
+        return Check(found.ok, found.reason, found.detail)
     path = Path(location.strip()).expanduser()
     if type == WINDOWS_SHARE and sys.platform != "win32":
         if not path.is_dir():
