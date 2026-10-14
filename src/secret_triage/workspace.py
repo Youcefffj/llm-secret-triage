@@ -9,6 +9,7 @@
 import hashlib
 import json
 import re
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,6 +27,7 @@ from .models import (
     write_run,
 )
 from .sources import archive as archive_source
+from .sources import confluence as confluence_source
 from .sources import folder as folder_source
 from .sources import smb as smb_source
 
@@ -60,13 +62,18 @@ def scan(
     password the keychain keeps for it.
     """
     started = datetime.now()
+    if kind in registry.WITH_SECRET and login is None and source is not None:
+        login = (source.username, registry.password(source))
+    username, secret = login or ("", None)
     if kind == registry.SMB:
-        if login is None and source is not None:
-            login = (source.username, registry.password(source))
-        username, secret = login or ("", None)
         files = smb_source.walk(str(location), username, secret)
         place = smb_source.unc(str(location))
         default_stem = place.rstrip("\\").rsplit("\\", 1)[-1]
+    elif kind == registry.CONFLUENCE:
+        scope = source.scope if source else ""
+        files = confluence_source.walk(str(location), username, secret, scope)
+        place = str(location).strip().rstrip("/")
+        default_stem = urllib.parse.urlparse(place).hostname or "confluence"
     else:
         local = Path(location).expanduser()
         walk = archive_source.walk if kind == registry.ARCHIVE else folder_source.walk

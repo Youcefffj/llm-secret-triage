@@ -15,13 +15,16 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config, vault
-from .sources import smb
+from .sources import confluence, smb
 
 FOLDER = "folder"                   # a local folder, or a share already mounted
 WINDOWS_SHARE = "windows-share"     # \\server\share, read as it is on Windows
 SMB = "smb"                         # \\server\share read over the network with an account
 ARCHIVE = "archive"                 # a .zip: an export from OneDrive, SharePoint, Google Drive...
-SOURCE_TYPES = (FOLDER, WINDOWS_SHARE, SMB, ARCHIVE)
+CONFLUENCE = "confluence"           # a Confluence, Cloud or Data Center, through its API
+SOURCE_TYPES = (FOLDER, WINDOWS_SHARE, SMB, ARCHIVE, CONFLUENCE)
+# the kinds that log in: their password or token is in the keychain
+WITH_SECRET = (SMB, CONFLUENCE)
 
 
 @dataclass(frozen=True)
@@ -31,7 +34,8 @@ class Source:
     type: str
     location: str       # a path, \\server\share, a .zip file
     created_at: str
-    username: str = ""  # SMB: the account it logs in with. its password is in the keychain
+    username: str = ""  # the account it logs in with (SMB, a Confluence Cloud email)
+    scope: str = ""     # Confluence: the space keys to read, comma-separated; empty, all
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,7 @@ def add_source(
     *,
     username: str = "",
     password: str | None = None,
+    scope: str = "",
 ) -> Source:
     """Save a source. Its password, if it has one, goes to the keychain, never to the file."""
     added = Source(
@@ -99,6 +104,7 @@ def add_source(
         location=_required(location, "location"),
         created_at=datetime.now().isoformat(timespec="seconds"),
         username=(username or "").strip(),
+        scope=(scope or "").strip(),
     )
     if password:
         vault.store(added.id, password)
@@ -114,6 +120,7 @@ def update_source(
     location: str,
     username: str = "",
     password: str | None = None,
+    scope: str = "",
 ) -> Source:
     """Change a source. No password given: the one in the keychain stays."""
     updated = replace(
@@ -122,6 +129,7 @@ def update_source(
         type=_type(type),
         location=_required(location, "location"),
         username=(username or "").strip(),
+        scope=(scope or "").strip(),
     )
     if password:
         vault.store(source_id, password)
@@ -142,7 +150,7 @@ def remove_source(source_id: str) -> None:
 
 def password(found: Source) -> str | None:
     """The source's password, from the keychain. None if it has none."""
-    return vault.fetch(found.id) if found.type == SMB else None
+    return vault.fetch(found.id) if found.type in WITH_SECRET else None
 
 
 def _required(value: str, what: str) -> str:
@@ -168,6 +176,9 @@ def check(
     if type == SMB:
         reach = smb.check(location, username, secret)
         return Check(reach.ok, reach.reason, reach.detail)
+    if type == CONFLUENCE:
+        reached = confluence.check(location, username, secret)
+        return Check(reached.ok, reached.reason, reached.detail)
     path = Path(location.strip()).expanduser()
     if type == WINDOWS_SHARE and sys.platform != "win32":
         if not path.is_dir():

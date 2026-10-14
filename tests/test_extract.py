@@ -391,3 +391,61 @@ def test_a_compound_file_that_is_no_document_counts_as_binary(make_ole):
     with pytest.raises(extract.Unreadable) as raised:
         extract.text("Thumbs.db", make_ole({"Catalog": b"\0" * 16}))
     assert raised.value.reason == extract.BINARY
+
+
+# French typography: a no-break space before the colon. gitleaks only sees ASCII spaces
+def test_no_break_spaces_become_plain_ones():
+    data = "Mot de passe : Soleil2024\nPassword : Hiver-2023".encode()
+    assert extract.text("note.txt", data) == "Mot de passe : Soleil2024\nPassword : Hiver-2023"
+
+
+# Confluence pages, in their storage format
+
+
+def test_a_confluence_table_reads_like_any_table():
+    page = (
+        "<p>Accès :</p><table><tbody>"
+        "<tr><th>Compte</th><th>Mot de passe</th></tr>"
+        "<tr><td><p>admin</p></td><td>Marseille13!</td></tr>"
+        "</tbody></table>"
+    )
+    assert extract.storage_text(page).splitlines() == [
+        "Accès :",
+        "Compte | Mot de passe",
+        "admin | Marseille13!",
+        "Compte: admin",
+        "Mot de passe: Marseille13!",
+    ]
+
+
+# a code block's text sits in CDATA, which HTML parsers handle differently by version
+def test_a_confluence_code_block_is_kept_line_by_line():
+    page = (
+        '<ac:structured-macro ac:name="code"><ac:parameter ac:name="language">sql</ac:parameter>'
+        "<ac:plain-text-body><![CDATA[db.user=app\ndb.password=Bonjour2025 & <more>]]>"
+        "</ac:plain-text-body></ac:structured-macro>"
+    )
+    assert extract.storage_text(page).splitlines() == [
+        "sql",
+        "db.user=app",
+        "db.password=Bonjour2025 & <more>",
+    ]
+
+
+def test_a_link_carrying_an_account_is_read_and_entities_are_text():
+    link = '<a href="https://svc:Welcome1!@intra/api">l&rsquo;API</a>'
+    page = f"<p>Voir {link}&nbsp;: ok<br/>fin</p>"
+    assert extract.storage_text(page).splitlines() == [
+        "Voir  https://svc:Welcome1!@intra/api l’API : ok",
+        "fin",
+    ]
+
+
+def test_a_table_inside_a_cell_stays_in_its_cell():
+    page = (
+        "<table><tr><th>Serveur</th><th>Accès</th></tr>"
+        "<tr><td>srv01</td><td><table><tr><td>root</td><td>Pa55w0rd</td></tr></table></td></tr>"
+        "</table>"
+    )
+    lines = extract.storage_text(page).splitlines()
+    assert lines[1] == "srv01 | root | Pa55w0rd"

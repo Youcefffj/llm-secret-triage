@@ -8,6 +8,7 @@ which is what the password rule looks for.
 
 import codecs
 import csv
+import html
 import io
 import logging
 import re
@@ -15,6 +16,7 @@ import struct
 import warnings
 import zipfile
 from collections.abc import Callable, Iterator
+from html.parser import HTMLParser
 from pathlib import PurePath
 from xml.etree import ElementTree
 
@@ -27,6 +29,9 @@ BINARY = "binary"
 ENCRYPTED = "encrypted"
 NO_TEXT = "PDF without text (a scan?)"
 TOO_LARGE_UNPACKED = "too large once unpacked"
+
+# no-break, narrow no-break and figure spaces, as Word and Confluence write them
+_SPACES = str.maketrans({"\u00a0": " ", "\u202f": " ", "\u2007": " "})
 
 # an Office file is a zip of XML. a part bigger than this is a bomb or a data dump
 _MAX_PART = 200 * 1024 * 1024
@@ -58,8 +63,15 @@ def text(path: str, data: bytes) -> str:
         content = _ole(data)
     else:
         content = _READERS.get(PurePath(path).suffix.lower(), _plain)(data)
-    # one shape for every format: \n line ends, no NUL (gitleaks would call it binary)
+    return clean(content)
+
+
+def clean(content: str) -> str:
+    """One shape for every text: \\n line ends, plain spaces, no NUL, valid UTF-8."""
     content = content.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+    # French typography puts a no-break space before the colon ("Mot de passe : ...").
+    # gitleaks' patterns only see ASCII spaces: unbroken, the password would go unseen
+    content = content.translate(_SPACES)
     # a lone surrogate from a broken PDF would make the text unwritable as UTF-8
     return content.encode("utf-8", "replace").decode("utf-8")
 
@@ -554,6 +566,89 @@ def _msg(container: ole.OleFile) -> str:
             encoding = "utf-16-le" if leaf.endswith("001F") else "cp1252"
             texts.append(container.read(name).decode(encoding, "replace"))
     return "\n".join(texts)
+
+
+_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.S)
+
+
+def storage_text(markup: str) -> str:
+    """The text of a Confluence page from its storage format: XHTML with ac: macros.
+
+    A code block's text sits in CDATA, which HTML parsers drop or not depending on
+    the Python version: it's turned into plain text first. Tables come out like
+    any other table, row by row and cell by cell under their column name.
+    """
+    reader = _StorageReader()
+    reader.feed(_CDATA.sub(lambda match: html.escape(match.group(1), quote=False), markup))
+    reader.close()
+    return clean("\n".join(reader.lines))
+
+
+class _StorageReader(HTMLParser):
+    # where one line of text ends and another begins
+    BLOCKS = {
+        "p", "div", "li", "pre", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6",
+        "ac:plain-text-body", "ac:rich-text-body", "ac:parameter", "ac:task-body",
+    }
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.lines: list[str] = []
+        self.current: list[str] = []
+        self.tables: list[dict] = []  # tables being read, inner last: their rows, their open cell
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "table":
+            self.flush()
+            self.tables.append({"rows": [], "cell": None})
+        elif tag == "tr" and self.tables:
+            self.tables[-1]["rows"].append([])
+        elif tag in ("td", "th") and self.tables:
+            self.tables[-1]["cell"] = []
+        elif tag == "br":
+            self.write("\n")
+        elif tag == "a":
+            # a link can carry an account: https://user:password@host
+            href = dict(attrs).get("href") or ""
+            if "@" in href:
+                self.write(f" {href} ")
+        elif tag in self.BLOCKS:
+            self.flush()
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self.tables and self.tables[-1]["cell"] is not None:
+            table = self.tables[-1]
+            if table["rows"]:
+                table["rows"][-1].append(" ".join("".join(table["cell"]).split()))
+            table["cell"] = None
+        elif tag == "table" and self.tables:
+            lines = _table(self.tables.pop()["rows"])
+            if self.tables and self.tables[-1]["cell"] is not None:  # a table inside a cell
+                self.tables[-1]["cell"].append(" " + " ".join(lines) + " ")
+            else:
+                self.lines.extend(lines)
+        elif tag in self.BLOCKS:
+            self.flush()
+
+    def handle_data(self, data):
+        self.write(data)
+
+    def write(self, text: str) -> None:
+        if self.tables and self.tables[-1]["cell"] is not None:
+            self.tables[-1]["cell"].append(text)
+        else:
+            self.current.append(text)
+
+    def flush(self) -> None:
+        if self.tables and self.tables[-1]["cell"] is not None:
+            self.tables[-1]["cell"].append(" ")
+            return
+        text, self.current = "".join(self.current), []
+        self.lines.extend(line.strip() for line in text.split("\n") if line.strip())
+
+    def close(self) -> None:
+        super().close()
+        self.flush()
 
 
 _READERS: dict[str, Callable[[bytes], str]] = {

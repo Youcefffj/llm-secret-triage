@@ -9,7 +9,7 @@ import {
 } from "../components/ui.js";
 import { FindingDrawer, shortPath } from "./findings.js";
 
-const TYPE_ICON = { folder: "folder", "windows-share": "share", smb: "share", archive: "archive" };
+const TYPE_ICON = { folder: "folder", "windows-share": "share", smb: "share", archive: "archive", confluence: "docs" };
 
 export function Scans({ route }) {
   return route.rest[0] ? html`<${ScanDetail} name=${route.rest[0]} route=${route} />` : html`<${ScanList} />`;

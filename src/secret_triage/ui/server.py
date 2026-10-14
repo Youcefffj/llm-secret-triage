@@ -249,6 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             body.get("location", ""),
             username=str(body.get("username") or ""),
             password=body.get("password") or None,
+            scope=str(body.get("scope") or ""),
         )
         self._json(HTTPStatus.CREATED, asdict(added))
 
@@ -257,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             kind = str(body.get("type", ""))
             secret = body.get("password") or None
-            if not secret and body.get("id"):  # an SMB source being edited: its kept password
+            if not secret and body.get("id"):  # a source being edited: its kept password
                 secret = registry.password(registry.source(str(body["id"])))
             check = registry.check(
                 kind, str(body.get("location", "")), str(body.get("username") or ""), secret
@@ -275,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
                 location=body.get("location", source.location),
                 username=str(body.get("username", source.username) or ""),
                 password=body.get("password") or None,
+                scope=str(body.get("scope", source.scope) or ""),
             )
             self._json(HTTPStatus.OK, asdict(updated))
         elif action == "delete":

@@ -89,7 +89,7 @@ export function Dashboard() {
       <ul class="list">
         ${scans.slice(0, 5).map((scan) => html`<li key=${scan.name}>
           <a class="list-row" href=${link("scans", [scan.name])}>
-            <span class="list-icon"><${Icon} name=${scan.type === "archive" ? "archive" : scan.type === "folder" ? "folder" : "share"} /></span>
+            <span class="list-icon"><${Icon} name=${{ archive: "archive", folder: "folder", confluence: "docs" }[scan.type] || "share"} /></span>
             <span class="list-main">
               <span class="list-title">${scan.source_name || scan.location || scan.name}</span>
               <span class="list-sub">${t.date(scan.started_at)} · ${t("dash.filesRead", { n: t.number(scan.files_read) })}</span>

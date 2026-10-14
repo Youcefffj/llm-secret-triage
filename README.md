@@ -92,7 +92,7 @@ sidebar), light or dark:
 |---|---|
 | **Dashboard** | open, confirmed and fixed findings; charts by status, by type of secret, by source, by the model's verdict, per scan; why files were not read |
 | **Findings** | every finding of every place's latest scan: search, filters, sort, select several; a panel with its context, the model's reason, a note, and its status: *new*, *confirmed*, *false positive*, *fixed*, *risk accepted*. Export the list as a CSV that opens in Excel as it is, values masked |
-| **Sources** | the places scanned again and again, saved once: a folder, a Windows share (`\\server\share`), an SMB share read over the network with an account from any system, an archive or export (OneDrive, SharePoint, Google Drive). Test the connection, *Scan now*; or scan a place once |
+| **Sources** | the places scanned again and again, saved once: a folder, a Windows share (`\\server\share`), an SMB share read over the network with an account from any system, an archive or export (OneDrive, SharePoint, Google Drive), a Confluence (Cloud or Data Center: pages, blog posts, comments, attachments, and the lines page history still keeps). Test the connection, *Scan now*; or scan a place once |
 | **Scans** | every scan: duration, files read, files not read and why, the triage run on it |
 | **Models** | the local model servers found on the machine (LM Studio, Ollama, llama.cpp), Claude Code, Codex: test one on a made-up finding, pick the default |
 | **Documentation** | getting started, connecting each kind of source on Windows, macOS and Linux, choosing a model, reviewing and fixing, how it works, security, the command line, questions |
@@ -403,9 +403,10 @@ on Windows, macOS and Linux, Python 3.10 and 3.13, with gitleaks fetched by
   committed.
 - **No credential is ever tried.** Nothing the tool finds is tested against the
   service it belongs to.
-- **Passwords of the sources stay in the keychain.** An SMB share's password
-  goes to Windows Credential Manager, the macOS Keychain or the Secret Service,
-  never to a file, and the application never shows it again.
+- **Passwords of the sources stay in the keychain.** An SMB share's password or
+  a Confluence token goes to Windows Credential Manager, the macOS Keychain or
+  the Secret Service, never to a file, and the application never shows it again.
+  TLS certificates are always checked (`SSL_CERT_FILE` for a company authority).
 - **Raw values stay on the machine.** `scan`, `review` and `ui` talk to nothing
   beyond it but the sources they read, and `setup` downloads gitleaks, nothing
   else. `triage` sends raw
