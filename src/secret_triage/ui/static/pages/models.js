@@ -2,11 +2,12 @@
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
 import { api, post, useApp } from "../lib/core.js";
 import { link } from "../lib/route.js";
-import { Button, Callout, Card, ErrorNote, Field, Icon, Loading, PageHeader, Hint } from "../components/ui.js";
+import { Button, Callout, Card, ErrorNote, Field, Hint, Icon, Loading } from "../components/ui.js";
 
 const PROVIDERS = ["local", "claude-code", "codex"];
 
-export function Models() {
+// the AI model part of Settings: who gives an opinion, which one by default
+export function ModelSettings() {
   const { t, version, toast } = useApp();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -69,7 +70,7 @@ export function Models() {
     && (choice.provider !== "local" || choice.base_url === data.settings.base_url);
 
   return html`
-    <${PageHeader} title=${t("models.title")} subtitle=${t("models.subtitle")} />
+    <h2 class="section-title">${t("settings.models")}</h2>
     <${Hint}>${t("hint.models")}</${Hint}>
 
     <div class="provider-grid">

@@ -4,11 +4,13 @@ import { api, download, maskAll, post, useApp } from "../lib/core.js";
 import { link } from "../lib/route.js";
 import {
   Button, Card, Context, Drawer, Empty, ErrorNote, Icon, Loading, PageHeader, Rich,
-  StatusBadge, VerdictBadge,
+  StatusBadge, Tabs, VerdictBadge,
   Hint,
 } from "../components/ui.js";
 
 export const STATUSES = ["new", "confirmed", "false_positive", "fixed", "accepted"];
+// the tabs follow the work: new, then confirmed, then how it ended
+const TAB_ORDER = ["new", "confirmed", "fixed", "accepted", "false_positive"];
 const PRIORITY = { confirmed: 0, new: 1, accepted: 2, fixed: 3, false_positive: 4 };
 const PAGE_SIZE = 50;
 
@@ -44,6 +46,7 @@ export function Findings({ route }) {
   const [selected, setSelected] = useState(new Set());
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState("");
+  const [moreFilters, setMoreFilters] = useState(Boolean(params.type || params.source || params.verdict || params.aside));
 
   const load = () => { setError(null); api("findings").then(setAll).catch(setError); };
   useEffect(load, [version]);
@@ -63,9 +66,19 @@ export function Findings({ route }) {
     }));
   }, [all, params, t]);
 
+  // how many findings each status tab holds, with the other filters applied
+  const counts = useMemo(() => {
+    if (!all) return {};
+    const base = all.filter((f) => filters.aside || f.kept || f.status !== "new");
+    const result = { all: base.length, open: base.filter((f) => ["new", "confirmed"].includes(f.status)).length };
+    STATUSES.forEach((status) => { result[status] = base.filter((f) => f.status === status).length; });
+    return result;
+  }, [all, filters.aside]);
+
   if (error) return html`<${ErrorNote} error=${error} onRetry=${load} />`;
   if (!all) return html`<${Loading} />`;
 
+  const narrowed = [filters.type, filters.source, filters.verdict, filters.aside].filter(Boolean).length;
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   const visible = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const types = [...new Set(all.map((f) => f.rule))].sort();
@@ -119,17 +132,20 @@ export function Findings({ route }) {
     </${PageHeader}>
     <${Hint}>${t("hint.findings")}</${Hint}>
 
+    <${Tabs} current=${filters.status} onChange=${(status) => setFilter({ status })}
+      tabs=${[["open", t("home.toHandle")], ...TAB_ORDER.map((s) => [s, t("status." + s)]), ["all", t("common.all")]]
+        .map(([id, label]) => [id, label, counts[id]])} />
+
     <div class="filters">
       <div class="search">
         <${Icon} name="findings" size=${16} />
         <input type="search" placeholder=${t("findings.searchPlaceholder")} aria-label=${t("common.search")}
           value=${filters.q} onInput=${(e) => setFilter({ q: e.target.value })} />
       </div>
-      <select aria-label=${t("findings.status")} value=${filters.status} onChange=${(e) => setFilter({ status: e.target.value })}>
-        <option value="open">${t("dash.open")}</option>
-        <option value="all">${t("common.all")}</option>
-        ${STATUSES.map((s) => html`<option value=${s}>${t("status." + s)}</option>`)}
-      </select>
+      <${Button} kind="ghost" icon="scans" aria-expanded=${moreFilters} onClick=${() => setMoreFilters(!moreFilters)}>
+        ${t("findings.filters")}${narrowed ? ` (${narrowed})` : ""}</${Button}>
+    </div>
+    ${moreFilters ? html`<div class="filters filters-more">
       <select aria-label=${t("findings.type")} value=${filters.type} onChange=${(e) => setFilter({ type: e.target.value })}>
         <option value="">${t("findings.type")} · ${t("common.all")}</option>
         ${types.map((rule) => html`<option value=${rule}>${t.rule(rule)}</option>`)}
@@ -146,7 +162,7 @@ export function Findings({ route }) {
         <input type="checkbox" checked=${filters.aside} onChange=${(e) => setFilter({ aside: e.target.checked ? "1" : "" })} />
         ${t("findings.includeSetAside")}
       </label>
-    </div>
+    </div>` : null}
 
     ${selected.size ? html`<div class="bulk-bar">
       <span>${t("findings.selected", { n: selected.size })}</span>
@@ -169,24 +185,24 @@ export function Findings({ route }) {
               setSelected(next);
             }} /></th>
           <th>${t("findings.status")}</th>
-          <th>${t("findings.type")}</th>
-          <th>${t("findings.location")}</th>
-          <th class="hide-sm">${t("findings.model")}</th>
-          <th class="hide-md">${t("findings.updated")}</th>
+          <th>${t("findings.what")}</th>
+          <th class="hide-md">${t("findings.source")}</th>
+          <th class="hide-sm">${t("findings.opinion")}</th>
+          <th class="col-go"></th>
         </tr></thead>
         <tbody>
           ${visible.map((f) => html`<tr key=${f.fingerprint} class=${selected.has(f.fingerprint) ? "row selected" : "row"}
               onClick=${() => setOpen(f.fingerprint)}>
             <td class="col-check" onClick=${(e) => e.stopPropagation()}>
               <input type="checkbox" aria-label=${f.path} checked=${selected.has(f.fingerprint)} onChange=${() => toggle(f.fingerprint)} /></td>
-            <td><${StatusBadge} status=${f.status} />${!f.kept ? html` <span class="badge badge-muted">${t("status.set_aside")}</span>` : null}</td>
-            <td class="nowrap">${t.rule(f.rule)}</td>
-            <td class="cell-location">
-              <span class="mono path" title=${f.path}>${shortPath(f.path)}<span class="muted">:${f.line}</span></span>
-              <span class="cell-sub">${f.source}</span>
+            <td class="nowrap"><${StatusBadge} status=${f.status} /></td>
+            <td class="cell-what">
+              <span class="cell-title">${t.rule(f.rule)}${!f.kept ? html` <span class="muted">· ${t("status.set_aside")}</span>` : null}</span>
+              <span class="cell-sub mono" title=${f.path}>${shortPath(f.path)}:${f.line}</span>
             </td>
+            <td class="hide-md">${f.source}</td>
             <td class="hide-sm"><${VerdictBadge} verdict=${f.verdict} /></td>
-            <td class="hide-md muted nowrap">${f.updated_at ? t.date(f.updated_at) : "—"}</td>
+            <td class="col-go"><${Icon} name="chevron" size=${16} /></td>
           </tr>`)}
         </tbody>
       </table></div>

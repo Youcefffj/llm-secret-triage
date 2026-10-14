@@ -2,6 +2,7 @@
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
 import { api, useApp } from "../lib/core.js";
 import { Button, Card, ErrorNote, Field, Icon, Loading, PageHeader, Rich } from "../components/ui.js";
+import { ModelSettings } from "./models.js";
 
 export function Settings() {
   const { t, version, lang, setLang, theme, setTheme, toast } = useApp();
@@ -24,6 +25,8 @@ export function Settings() {
 
   return html`
     <${PageHeader} title=${t("settings.title")} subtitle=${t("settings.subtitle")} />
+    <${ModelSettings} />
+    <h2 class="section-title">${t("settings.subtitle")}</h2>
     <div class="grid grid-2">
       <${Card} title=${t("settings.machine")}
         actions=${html`<${Button} kind="ghost" icon="refresh" busy=${checking} onClick=${load}>${t("settings.recheck")}</${Button}>`}>

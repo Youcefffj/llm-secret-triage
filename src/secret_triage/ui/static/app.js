@@ -7,7 +7,6 @@ import { Dashboard } from "./pages/dashboard.js";
 import { Findings } from "./pages/findings.js";
 import { Sources } from "./pages/sources.js";
 import { Scans } from "./pages/scans.js";
-import { Models } from "./pages/models.js";
 import { Docs } from "./pages/docs.js";
 import { Settings } from "./pages/settings.js";
 
@@ -16,24 +15,18 @@ const PAGES = {
   findings: Findings,
   sources: Sources,
   scans: Scans,
-  models: Models,
-  docs: Docs,
   settings: Settings,
+  docs: Docs,
 };
-const NAV = [
-  ["dashboard", "dashboard"],
-  ["findings", "findings"],
-  ["sources", "sources"],
-  ["scans", "scans"],
-  ["models", "models"],
-  ["docs", "docs"],
-  ["settings", "settings"],
-];
+// the models live in Settings now: an old address still lands somewhere sensible
+const ALIASES = { models: "settings" };
+const NAV = ["dashboard", "findings", "sources", "scans", "settings", "docs"];
 
 // "#/findings/x?status=new" → { page: "findings", rest: ["x"], params: {status: "new"} }
 function parse(hash) {
   const [path, search = ""] = hash.replace(/^#\/?/, "").split("?");
-  const [page, ...rest] = path.split("/").map(decodeURIComponent);
+  const [asked, ...rest] = path.split("/").map(decodeURIComponent);
+  const page = ALIASES[asked] || asked;
   return {
     page: PAGES[page] ? page : "dashboard",
     rest,
@@ -122,38 +115,30 @@ function App() {
   const Page = PAGES[route.page];
 
   return html`<${AppContext.Provider} value=${context}>
-    <div class=${menuOpen ? "app menu-open" : "app"}>
-      <aside class="sidebar">
-        <a class="brand" href=${link("dashboard")}>
-          <span class="brand-mark"><${Icon} name="lock" size=${16} /></span>
-          <span class="brand-text">secret-triage<small>${t("app.tagline")}</small></span>
-        </a>
-        <nav class="nav">
-          ${NAV.map(([page, icon]) => html`<a key=${page} href=${link(page)}
-            class=${route.page === page ? "nav-link active" : "nav-link"}
-            aria-current=${route.page === page ? "page" : undefined}>
-            <${Icon} name=${icon} /><span>${t("nav." + page)}</span></a>`)}
-        </nav>
-        <div class="sidebar-foot">
-          <button type="button" class="nav-link" onClick=${() => setLang(lang === "fr" ? "en" : "fr")}>
-            <${Icon} name="globe" /><span>${t("lang.switch")}</span></button>
-          <button type="button" class="nav-link"
-            onClick=${() => setTheme(theme === "auto" ? "dark" : theme === "dark" ? "light" : "auto")}>
-            <${Icon} name=${theme === "light" ? "sun" : "moon"} /><span>${t("theme." + theme)}</span></button>
+    <div class="app">
+      <header class="header">
+        <div class="header-inner">
+          <a class="brand" href=${link("dashboard")}>
+            <span class="brand-mark"><${Icon} name="lock" size=${15} /></span>
+            <span>secret-triage</span>
+          </a>
+          <nav class=${menuOpen ? "nav open" : "nav"} aria-label="Menu">
+            ${NAV.map((page) => html`<a key=${page} href=${link(page)}
+              class=${route.page === page ? "nav-link active" : "nav-link"}
+              aria-current=${route.page === page ? "page" : undefined}>${t("nav." + page)}</a>`)}
+          </nav>
+          <div class="header-side">
+            <${JobIndicator} job=${job} />
+            <button type="button" class="header-btn" onClick=${() => setLang(lang === "fr" ? "en" : "fr")}
+              title=${t("lang.switch")}>${lang === "fr" ? "EN" : "FR"}</button>
+            <button type="button" class="header-btn menu-btn" aria-label="Menu" aria-expanded=${menuOpen}
+              onClick=${() => setMenuOpen(!menuOpen)}><${Icon} name="menu" /></button>
+          </div>
         </div>
-      </aside>
-      <div class="shade" onClick=${() => setMenuOpen(false)}></div>
-      <div class="main">
-        <div class="topbar">
-          <button type="button" class="icon-btn menu-btn" aria-label="Menu" onClick=${() => setMenuOpen(!menuOpen)}>
-            <${Icon} name="menu" /></button>
-          <span class="topbar-title">${t("nav." + route.page)}</span>
-          <${JobIndicator} job=${job} />
-        </div>
-        <main class="content" id="content">
-          <${Page} route=${route} key=${route.page} />
-        </main>
-      </div>
+      </header>
+      <main class="content" id="content">
+        <${Page} route=${route} key=${route.page} />
+      </main>
       <div class="toasts" aria-live="polite">
         ${toasts.map((item) => html`<div key=${item.id} class=${`toast toast-${item.kind}`} role="status">
           <span>${item.text}</span>
