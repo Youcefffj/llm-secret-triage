@@ -4,16 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
 <title>secret-triage</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
-<script src="/static/app.js" defer></script>
+<script type="module" src="/static/app.js"></script>
 </head>
 <body>
-<header class="bar">
-  <a class="brand" href="#/">secret-triage</a>
-  <button id="lang" class="ghost" type="button"></button>
-</header>
-<main id="view"></main>
-<div id="job" class="job" role="status" aria-live="polite" hidden></div>
+<div id="root"></div>
+<noscript>secret-triage needs JavaScript.</noscript>
 </body>
 </html>

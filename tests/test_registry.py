@@ -1,0 +1,89 @@
+import os
+import sys
+import zipfile
+
+import pytest
+
+from secret_triage import registry
+
+
+def test_sources_are_saved_listed_changed_and_removed(data_folder):
+    added = registry.add_source("Partage compta", "folder", "/mnt/compta")
+    assert registry.sources() == [added]
+    assert (data_folder / "sources.json").is_file()
+
+    changed = registry.update_source(added.id, name="Compta", type="folder", location="/mnt/c")
+    assert registry.source(added.id) == changed
+    assert (changed.name, changed.location) == ("Compta", "/mnt/c")
+    assert changed.created_at == added.created_at
+
+    registry.remove_source(added.id)
+    assert registry.sources() == []
+    with pytest.raises(KeyError):
+        registry.source(added.id)
+
+
+@pytest.mark.parametrize(
+    "name, kind, location, problem",
+    [
+        ("", "folder", "/mnt", "name"),
+        ("x", "folder", "  ", "location"),
+        ("x", "ftp", "/mnt", "unknown source type"),
+    ],
+)
+def test_a_source_must_be_complete(name, kind, location, problem):
+    with pytest.raises(ValueError, match=problem):
+        registry.add_source(name, kind, location)
+
+
+def test_a_folder_is_checked_before_it_is_scanned(tmp_path):
+    (tmp_path / "share").mkdir()
+    (tmp_path / "share" / "a.txt").write_text("x")
+    (tmp_path / "file.txt").write_text("x")
+
+    assert registry.check("folder", str(tmp_path / "share")).ok
+    assert registry.check("folder", str(tmp_path / "nowhere")).reason == "missing"
+    assert registry.check("folder", str(tmp_path / "file.txt")).reason == "not-a-folder"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="permission bits, as a normal user"
+)
+def test_a_folder_the_account_may_not_read_says_so(tmp_path):
+    locked = tmp_path / "rh"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        assert registry.check("folder", str(locked)).reason == "denied"
+    finally:
+        locked.chmod(0o700)
+
+
+def test_an_archive_must_be_a_zip(tmp_path):
+    export = tmp_path / "OneDrive.zip"
+    with zipfile.ZipFile(export, "w") as archive:
+        archive.writestr("notes.txt", "x")
+    (tmp_path / "fake.zip").write_text("not a zip")
+
+    assert registry.check("archive", str(export)).ok
+    assert registry.check("archive", str(tmp_path / "fake.zip")).reason == "not-a-zip"
+    assert registry.check("archive", str(tmp_path / "gone.zip")).reason == "missing"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows reads \\\\server\\share as it is")
+def test_a_windows_share_elsewhere_must_be_mounted_first():
+    assert registry.check("windows-share", r"\\server\share").reason == "share-not-mounted"
+
+
+def test_settings_have_defaults_and_keep_what_is_saved():
+    assert registry.settings().provider == "local"
+    saved = registry.save_settings(provider="claude-code", model="haiku")
+    assert (saved.provider, saved.model) == ("claude-code", "haiku")
+    assert registry.settings() == saved
+
+
+def test_unknown_settings_are_refused():
+    with pytest.raises(ValueError, match="unknown settings"):
+        registry.save_settings(colour="red")
+    with pytest.raises(ValueError, match="unknown provider"):
+        registry.save_settings(provider="gemini")

@@ -114,20 +114,21 @@ def test_the_card_shows_where_and_marks_the_value():
     assert "      login: admin" in text
 
 
-def test_a_single_answer_from_the_ui_is_saved_and_can_be_taken_back(tmp_path):
+def test_answers_from_the_ui_are_saved_together_and_can_be_taken_back(tmp_path):
     path = scan_file(tmp_path, candidate("Welcome1!", 1), candidate("Soleil2024", 2))
 
-    labelled = labeler.set_label(path, "0000000000000002", LABEL_SECRET)
-    assert (labelled.label, labelled.label_source) == (LABEL_SECRET, "human")
-    assert labels(path) == [None, LABEL_SECRET]
+    labeler.set_labels(path, {"0000000000000002": LABEL_SECRET, "0000000000000001": None})
+    saved = list(read_jsonl(path))
+    assert [c.label for c in saved] == [None, LABEL_SECRET]
+    assert saved[1].label_source == "human"
 
-    labeler.set_label(path, "0000000000000002", None)
+    labeler.set_labels(path, {"0000000000000002": None})
     assert labels(path) == [None, None]
 
 
 def test_an_unknown_candidate_or_label_is_refused(tmp_path):
     path = scan_file(tmp_path, candidate("Welcome1!", 1))
     with pytest.raises(KeyError):
-        labeler.set_label(path, "ffffffffffffffff", LABEL_SECRET)
+        labeler.set_labels(path, {"ffffffffffffffff": LABEL_SECRET})
     with pytest.raises(ValueError, match="not a label"):
-        labeler.set_label(path, "0000000000000001", "maybe")
+        labeler.set_labels(path, {"0000000000000001": "maybe"})

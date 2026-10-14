@@ -1,61 +1,52 @@
-"""Renderers: the list of what to fix, as a CSV a spreadsheet opens as it is."""
+"""Renderers: the findings as a CSV a spreadsheet opens as it is."""
 
 import csv
 import io
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 
-from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, Verdict
+from .findings import Finding
 
 _HEADERS = {
-    "en": ["Status", "File", "Line", "Rule", "Value (masked)", "Model", "Confidence", "Why"],
-    "fr": ["Statut", "Fichier", "Ligne", "Règle", "Valeur (masquée)", "Modèle", "Confiance",
-           "Pourquoi"],
+    "en": ["Status", "Source", "File", "Line", "Type", "Value (masked)", "Model",
+           "Confidence", "Model's reason", "Note", "Updated"],
+    "fr": ["Statut", "Source", "Fichier", "Ligne", "Type", "Valeur (masquée)", "Modèle",
+           "Confiance", "Raison du modèle", "Note", "Mis à jour"],
 }
 _STATUS = {
-    "en": {"confirmed": "confirmed", "model": "model says secret, not reviewed"},
-    "fr": {"confirmed": "confirmé", "model": "secret selon le modèle, non relu"},
+    "en": {"new": "new", "confirmed": "confirmed", "false_positive": "false positive",
+           "fixed": "fixed", "accepted": "risk accepted"},
+    "fr": {"new": "nouveau", "confirmed": "confirmé", "false_positive": "faux positif",
+           "fixed": "corrigé", "accepted": "risque accepté"},
 }
 
 
-def to_fix_csv(
-    candidates: Iterable[Candidate], verdicts: Mapping[str, Verdict], *, lang: str = "en"
-) -> str:
-    """Every finding a human called a secret, then those only the model flagged.
+def findings_csv(found: Iterable[Finding], *, lang: str = "en") -> str:
+    """One row per finding. Values masked: the file is meant to be passed around (invariant 2).
 
-    Values and context are masked: the file is meant to be passed around, the raw
-    values stay in the scan (invariant 2). In French the separator is the ;
-    French Excel expects, and the BOM makes Excel read the accents right.
+    In French the separator is the ; French Excel expects, and the BOM makes Excel
+    read the accents right.
     """
     lang = lang if lang in _HEADERS else "en"
-    confirmed, flagged = [], []
-    for candidate in candidates:
-        verdict = verdicts.get(candidate.id)
-        if candidate.label == LABEL_SECRET:
-            confirmed.append((candidate, verdict))
-        elif candidate.label != LABEL_NOT_SECRET and verdict and verdict.verdict == LABEL_SECRET:
-            flagged.append((candidate, verdict))
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";" if lang == "fr" else ",", lineterminator="\r\n")
     writer.writerow(_HEADERS[lang])
-    for status, rows in (("confirmed", confirmed), ("model", flagged)):
-        for candidate, verdict in rows:
-            writer.writerow(
-                [
-                    _STATUS[lang][status],
-                    candidate.path,
-                    candidate.line,
-                    candidate.rule,
-                    candidate.match_masked,
-                    (verdict.verdict or "") if verdict else "",
-                    _confidence(verdict),
-                    # a local model saw the raw value and may quote it back
-                    (verdict.reason if verdict else "").replace(
-                        candidate.match, candidate.match_masked
-                    ),
-                ]
-            )
+    for finding in found:
+        candidate, verdict = finding.candidate, finding.verdict
+        reason = verdict.reason if verdict else ""
+        writer.writerow(
+            [
+                _STATUS[lang][finding.status],
+                finding.scan.source_name or finding.scan.location,
+                candidate.path,
+                candidate.line,
+                candidate.rule,
+                candidate.match_masked,
+                (verdict.verdict or "") if verdict else "",
+                f"{verdict.confidence:.2f}" if verdict and verdict.confidence is not None else "",
+                # a local model saw the raw value and may quote it back
+                reason.replace(candidate.match, candidate.match_masked),
+                finding.note.replace(candidate.match, candidate.match_masked),
+                finding.updated_at,
+            ]
+        )
     return "\ufeff" + out.getvalue()
-
-
-def _confidence(verdict: Verdict | None) -> str:
-    return f"{verdict.confidence:.2f}" if verdict and verdict.confidence is not None else ""

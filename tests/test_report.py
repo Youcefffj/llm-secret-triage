@@ -1,17 +1,20 @@
 import csv
 import io
 
-from secret_triage import report
+from secret_triage import report, workspace
+from secret_triage.findings import Finding
 from secret_triage.models import Candidate, Verdict
 
 
-def candidate(number, match, label=None):
-    return Candidate(f"{number:016d}", "gitleaks", "filesystem", f"share/{number}.txt", 3,
-                     "password-assignment", match, f"password = {match}", label=label)
-
-
-def verdict(candidate_id, answer, reason="a password in a script"):
-    return Verdict(candidate_id, answer, 0.9, reason, None, True, 400, 40, None, 5.0, 5.0)
+def finding(match, status="confirmed", reason="", note=""):
+    candidate = Candidate("0000000000000001", "gitleaks", "filesystem", "share/it/deploy.ps1", 3,
+                          "password-assignment", match, f"password = {match}")
+    scan = workspace.ScanInfo(
+        path=None, location="/mnt/share", source_id="s1", source_name="IT share", type="folder",
+        started_at="", finished_at="", files_read=1, unread=0, findings=1,
+    )
+    verdict = Verdict(candidate.id, "secret", 0.9, reason, None, True, 1, 1, None, 1.0, 1.0)
+    return Finding("f", candidate, scan, status, note, "2026-10-14T10:00:00", verdict, True, None)
 
 
 def rows(text, delimiter=","):
@@ -19,39 +22,24 @@ def rows(text, delimiter=","):
     return list(csv.reader(io.StringIO(text[1:]), delimiter=delimiter))
 
 
-def test_what_to_fix_confirmed_first_then_what_only_the_model_flagged():
-    candidates = [
-        candidate(1, "Soleil2024"),  # the model says secret, nobody looked
-        candidate(2, "Welcome1!", label="secret"),  # confirmed by a human
-        candidate(3, "Hiver-2023", label="not_secret"),  # the model said secret, a human didn't
-        candidate(4, "Bonjour2025"),  # the model says not a secret
-    ]
-    verdicts = {
-        "0000000000000001": verdict("0000000000000001", "secret"),
-        "0000000000000003": verdict("0000000000000003", "secret"),
-        "0000000000000004": verdict("0000000000000004", "not_secret"),
-    }
-    table = rows(report.to_fix_csv(candidates, verdicts))
-
-    assert table[0] == [
-        "Status", "File", "Line", "Rule", "Value (masked)", "Model", "Confidence", "Why"
-    ]
-    assert [(row[0], row[1]) for row in table[1:]] == [
-        ("confirmed", "share/2.txt"),
-        ("model says secret, not reviewed", "share/1.txt"),
-    ]
+def test_one_row_per_finding_with_where_it_is_and_what_was_decided():
+    table = rows(report.findings_csv([finding("Welcome1!", note="ticket INC-42")]))
+    assert table[0][:4] == ["Status", "Source", "File", "Line"]
+    assert table[1][:6] == ["confirmed", "IT share", "share/it/deploy.ps1", "3",
+                            "password-assignment", "*********"]
+    assert table[1][6:8] == ["secret", "0.90"]
+    assert table[1][9] == "ticket INC-42"
 
 
-def test_no_raw_value_leaves_in_the_file_not_even_quoted_by_the_model():
-    found = candidate(1, "Soleil2024", label="secret")
-    quoted = verdict(found.id, "secret", reason="Soleil2024 is a seasonal password")
-    text = report.to_fix_csv([found], {found.id: quoted})
+def test_no_raw_value_leaves_in_the_file_not_even_quoted():
+    text = report.findings_csv(
+        [finding("Soleil2024", reason="Soleil2024 is a seasonal password", note="was Soleil2024")]
+    )
     assert "Soleil2024" not in text
     assert "********** is a seasonal password" in text
 
 
-def test_in_french_the_columns_and_the_separator_are_french_excels():
-    table = rows(report.to_fix_csv([candidate(1, "Welcome1!", label="secret")], {}, lang="fr"),
-                 delimiter=";")
-    assert table[0][:3] == ["Statut", "Fichier", "Ligne"]
-    assert table[1][0] == "confirmé"
+def test_in_french_the_words_and_the_separator_are_french_excels():
+    table = rows(report.findings_csv([finding("Welcome1!", status="accepted")], lang="fr"), ";")
+    assert table[0][:3] == ["Statut", "Source", "Fichier"]
+    assert table[1][0] == "risque accepté"

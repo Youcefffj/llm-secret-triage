@@ -1,4 +1,4 @@
-"""The web UI's server: static pages, and a JSON API over the data folder.
+"""The web UI's server: the application's files, and a JSON API over the data folder.
 
 The pages show raw secrets, so:
 - it listens on 127.0.0.1 only, never on the network;
@@ -13,6 +13,7 @@ import hmac
 import json
 import re
 import secrets
+import shutil
 import sys
 import threading
 import webbrowser
@@ -23,11 +24,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .. import config, doctor, labeler, prefilter, report, triage, workspace
-from ..models import read_jsonl
+from .. import (
+    __version__,
+    config,
+    doctor,
+    findings,
+    metrics,
+    registry,
+    report,
+    triage,
+    workspace,
+)
 
 _STATIC = Path(__file__).with_name("static")
-_ASSETS = {"app.js": "text/javascript", "style.css": "text/css"}
+_TYPES = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".svg": "image/svg+xml",
+    ".txt": "text/plain",
+}
 _MAX_BODY = 1024 * 1024
 
 _HEADERS = {
@@ -47,7 +62,8 @@ class Job:
     """The scan or triage under way, as the page polls it."""
 
     kind: str                   # scan / triage
-    scan: str = ""              # the scan it is about, once known
+    label: str = ""             # what it is about: a source's name, a place
+    scan: str = ""              # the scan it produced, or the last one it triaged
     state: str = "running"      # running / done / failed
     done: int = 0
     total: int | None = None
@@ -149,7 +165,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(HTTPStatus.NOT_FOUND, "not found")
         except ApiError as error:
             self._json(error.status, {"error": str(error)})
-        except (ValueError, KeyError, OSError) as error:
+        except KeyError as error:
+            self._json(HTTPStatus.NOT_FOUND, {"error": str(error.args[0] if error.args else error)})
+        except (ValueError, OSError) as error:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
 
     def _index(self, query: dict[str, str]) -> None:
@@ -163,95 +181,217 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, (_STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
 
     def _asset(self, name: str) -> None:
-        if name not in _ASSETS:
+        path = (_STATIC / unquote(name)).resolve()
+        # only files under static/, of a known kind: nothing else of the package is served
+        if (
+            not path.is_relative_to(_STATIC.resolve())
+            or path.suffix not in _TYPES
+            or not path.is_file()
+        ):
             raise ApiError(HTTPStatus.NOT_FOUND, "not found")
-        self._send(HTTPStatus.OK, (_STATIC / name).read_bytes(), f"{_ASSETS[name]}; charset=utf-8")
+        self._send(HTTPStatus.OK, path.read_bytes(), f"{_TYPES[path.suffix]}; charset=utf-8")
+
+    # ---------- the API
 
     def _api(self, method: str, route: str, query: dict[str, str]) -> None:
         parts = route.split("/")
-        if (method, route) == ("GET", "doctor"):
-            checks = doctor.checks(query.get("base_url") or config.LOCAL_BASE_URL)
-            self._json(HTTPStatus.OK, [asdict(check) for check in checks])
-        elif (method, route) == ("GET", "job"):
-            self._json(HTTPStatus.OK, asdict(self.app.job) if self.app.job else None)
-        elif (method, route) == ("GET", "models"):
-            self._json(HTTPStatus.OK, _served_models(query.get("base_url")))
-        elif (method, route) == ("GET", "scans"):
-            self._json(HTTPStatus.OK, [_scan_summary(info) for info in workspace.scans()])
-        elif (method, route) == ("POST", "scans"):
-            self._start_scan(self._body())
-        elif parts[0] == "scans" and len(parts) in (2, 3):
-            action = parts[2] if len(parts) == 3 else ""
-            self._scan_route(method, _scan_path(parts[1]), action, query)
-        else:
+        handler = _ROUTES.get((method, parts[0], len(parts)))
+        if handler is None:
             raise ApiError(HTTPStatus.NOT_FOUND, f"no route {method} /api/{route}")
+        handler(self, parts[1:], query)
 
-    def _scan_route(self, method: str, path: Path, action: str, query: dict[str, str]) -> None:
-        if (method, action) == ("GET", ""):
-            self._json(HTTPStatus.OK, _scan_detail(path))
-        elif (method, action) == ("POST", "label"):
-            body = self._body()
-            labeler.set_label(path, str(body["id"]), body.get("label"))
+    def overview(self, _, __) -> None:
+        summary = findings.overview(findings.current())
+        self._json(HTTPStatus.OK, asdict(summary))
+
+    def list_findings(self, _, __) -> None:
+        self._json(HTTPStatus.OK, [_finding(f) for f in findings.current()])
+
+    def finding_action(self, parts: list[str], query: dict[str, str]) -> None:
+        body = self._body()
+        if parts == ["status"]:
+            changed = findings.set_status(body["fingerprints"], body["status"], body.get("note"))
+            self._json(HTTPStatus.OK, {"changed": changed})
+        elif parts == ["note"]:
+            findings.set_note(body["fingerprint"], str(body.get("note", "")))
             self._json(HTTPStatus.OK, {"ok": True})
-        elif (method, action) == ("POST", "triage"):
-            self._start_triage(path, self._body())
-        elif (method, action) == ("GET", "export"):
-            run = workspace.latest_run(path)
-            verdicts = {v.candidate_id: v for v in run[1]} if run else {}
-            lang = query.get("lang", "en")
-            csv_text = report.to_fix_csv(read_jsonl(path), verdicts, lang=lang)
+        elif parts == ["export"]:
+            wanted = set(body.get("fingerprints") or [])
+            chosen = [f for f in findings.current() if not wanted or f.fingerprint in wanted]
+            text = report.findings_csv(chosen, lang=str(body.get("lang", "en")))
             self._send(
-                HTTPStatus.OK,
-                csv_text.encode("utf-8"),
-                "text/csv; charset=utf-8",
-                filename=f"{path.stem}-to-fix.csv",
-            )
-        elif (method, action) == ("GET", "unread"):
-            unread = workspace.unread_list(path)
-            text = unread.read_text(encoding="utf-8") if unread.is_file() else ""
-            self._send(
-                HTTPStatus.OK,
-                text.encode("utf-8"),
-                "text/plain; charset=utf-8",
-                filename=unread.name,
+                HTTPStatus.OK, text.encode("utf-8"), "text/csv; charset=utf-8",
+                filename="secret-triage-findings.csv",
             )
         else:
-            raise ApiError(HTTPStatus.NOT_FOUND, f"no route {method} {action}")
+            raise ApiError(HTTPStatus.NOT_FOUND, "no such action")
 
-    def _start_scan(self, body: dict) -> None:
-        folder = Path(str(body.get("folder", "")).strip()).expanduser()
-        if not folder.is_dir():
-            raise ApiError(HTTPStatus.BAD_REQUEST, f"not a folder: {folder}")
-
-        def work(job: Job) -> None:
-            def progress(done: int) -> None:
-                job.done = done
-
-            out, scan = workspace.scan_folder(folder, progress=progress)
-            job.scan = out.stem
-            job.message = f"{scan.read} read, {len(scan.unread)} not read"
-
-        self._started(Job("scan"), work)
-
-    def _start_triage(self, path: Path, body: dict) -> None:
-        provider = triage.provider(
-            str(body.get("provider") or "local"),
-            body.get("model") or None,
-            body.get("base_url") or config.LOCAL_BASE_URL,
+    def list_sources(self, _, __) -> None:
+        latest = {info.source_id: info for info in findings.latest_scans() if info.source_id}
+        self._json(
+            HTTPStatus.OK,
+            [
+                {
+                    **asdict(source),
+                    "last_scan": _scan(latest[source.id]) if source.id in latest else None,
+                }
+                for source in registry.sources()
+            ],
         )
 
-        def work(job: Job) -> None:
-            started = workspace.start_triage(
-                path, provider, include_dropped=bool(body.get("include_dropped"))
+    def add_source(self, _, __) -> None:
+        body = self._body()
+        added = registry.add_source(
+            body.get("name", ""), body.get("type", ""), body.get("location", "")
+        )
+        self._json(HTTPStatus.CREATED, asdict(added))
+
+    def source_action(self, parts: list[str], _) -> None:
+        if parts == ["check"]:
+            body = self._body()
+            check = registry.check(str(body.get("type", "")), str(body.get("location", "")))
+            self._json(HTTPStatus.OK, asdict(check))
+            return
+        source = registry.source(parts[0])
+        action = parts[1] if len(parts) > 1 else ""
+        if action == "":
+            body = self._body()
+            updated = registry.update_source(
+                source.id,
+                name=body.get("name", source.name),
+                type=body.get("type", source.type),
+                location=body.get("location", source.location),
             )
-            job.total = len(started.to_send)
+            self._json(HTTPStatus.OK, asdict(updated))
+        elif action == "delete":
+            registry.remove_source(source.id)
+            self._json(HTTPStatus.OK, {"ok": True})
+        elif action == "check":
+            self._json(HTTPStatus.OK, asdict(registry.check(source.type, source.location)))
+        elif action == "scan":
+            self._start_scan(Path(source.location), source.type, source)
+        else:
+            raise ApiError(HTTPStatus.NOT_FOUND, "no such action")
+
+    def list_scans(self, _, __) -> None:
+        self._json(HTTPStatus.OK, [_scan(info) for info in workspace.scans()])
+
+    def one_off_scan(self, _, __) -> None:
+        body = self._body()
+        kind = str(body.get("type") or registry.FOLDER)
+        location = str(body.get("location", "")).strip()
+        check = registry.check(kind, location)
+        if not check.ok:
+            raise ApiError(HTTPStatus.BAD_REQUEST, f"{check.reason}: {check.detail}")
+        self._start_scan(Path(location).expanduser(), kind, None)
+
+    def scan_detail(self, parts: list[str], _) -> None:
+        path = _scan_path(parts[0])
+        info = workspace.info(path)
+        run = workspace.latest_run(path)
+        mine = [f for f in findings.current() if f.scan.path == path]
+        self._json(
+            HTTPStatus.OK,
+            {
+                "scan": _scan(info),
+                "run": _run(run) if run else None,
+                "unread": [asdict(entry) for entry in workspace.unread(path)],
+                # an older scan of a place: its findings are those of the latest one
+                "latest": bool(mine) or not any(
+                    i.location == info.location for i in findings.latest_scans()
+                ),
+                "findings": [_finding(f) for f in mine],
+            },
+        )
+
+    def start_triage(self, _, __) -> None:
+        body = self._body()
+        chosen = registry.settings()
+        provider = triage.provider(
+            str(body.get("provider") or chosen.provider),
+            str(body.get("model") or chosen.model) or None,
+            str(body.get("base_url") or chosen.base_url),
+        )
+        names = body.get("scans")
+        if names:
+            paths = [_scan_path(str(name)) for name in names]
+        else:  # the latest scan of each place that was never triaged
+            latest = findings.latest_scans()
+            paths = [i.path for i in latest if workspace.latest_run(i.path) is None]
+        if not paths:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "nothing left to triage")
+        include_dropped = bool(body.get("include_dropped"))
+
+        def work(job: Job) -> None:
+            started = [
+                workspace.start_triage(path, provider, include_dropped=include_dropped)
+                for path in paths
+            ]
+            job.total = sum(len(s.to_send) for s in started)
 
             def count(verdict) -> None:
                 job.done += 1
 
-            workspace.run_triage(started, provider, on_verdict=count)
+            for begun, path in zip(started, paths, strict=True):
+                job.scan = path.stem
+                workspace.run_triage(begun, provider, on_verdict=count)
 
-        self._started(Job("triage", scan=path.stem), work)
+        self._started(Job("triage", label=f"{provider.name} · {provider.model}"), work)
+
+    def job(self, _, __) -> None:
+        self._json(HTTPStatus.OK, asdict(self.app.job) if self.app.job else None)
+
+    def providers(self, _, __) -> None:
+        chosen = registry.settings()
+        self._json(
+            HTTPStatus.OK,
+            {
+                "settings": asdict(chosen),
+                "servers": [asdict(s) for s in doctor.local_servers(chosen.base_url)],
+                "clis": {name: shutil.which(name) for name in ("claude", "codex")},
+                "defaults": config.DEFAULT_MODELS,
+            },
+        )
+
+    def test_provider(self, _, __) -> None:
+        body = self._body()
+        provider = triage.provider(
+            str(body.get("provider") or "local"),
+            str(body.get("model") or "") or None,
+            str(body.get("base_url") or config.LOCAL_BASE_URL),
+        )
+        verdict = triage.probe(provider)
+        self._json(HTTPStatus.OK, {**asdict(verdict), "masked": provider.masked})
+
+    def get_settings(self, _, __) -> None:
+        self._json(HTTPStatus.OK, asdict(registry.settings()))
+
+    def save_settings(self, _, __) -> None:
+        self._json(HTTPStatus.OK, asdict(registry.save_settings(**self._body())))
+
+    def machine(self, _, __) -> None:
+        chosen = registry.settings()
+        self._json(
+            HTTPStatus.OK,
+            {
+                "version": __version__,
+                "data_dir": str(config.data_dir()),
+                "checks": [asdict(check) for check in doctor.checks(chosen.base_url, chosen.model)],
+            },
+        )
+
+    # ---------- jobs and plumbing
+
+    def _start_scan(self, location: Path, kind: str, source: registry.Source | None) -> None:
+        def work(job: Job) -> None:
+            def progress(done: int) -> None:
+                job.done = done
+
+            out, scan = workspace.scan(location, kind=kind, source=source, progress=progress)
+            job.scan = out.stem
+            job.message = f"{scan.read} / {len(scan.unread)} / {len(scan.candidates)}"
+
+        self._started(Job("scan", label=source.name if source else str(location)), work)
 
     def _started(self, job: Job, work: Callable[[Job], None]) -> None:
         if not self.app.start(job, work):
@@ -268,7 +408,9 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def _json(self, status: HTTPStatus, data) -> None:
-        self._send(status, json.dumps(data, ensure_ascii=False).encode(), "application/json")
+        self._send(
+            status, json.dumps(data, ensure_ascii=False, default=str).encode(), "application/json"
+        )
 
     def _send(
         self, status: HTTPStatus, body: bytes, content_type: str, filename: str | None = None
@@ -285,77 +427,86 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+# (method, first part of the route, number of parts): the handler
+_ROUTES: dict[tuple[str, str, int], Callable] = {
+    ("GET", "overview", 1): Handler.overview,
+    ("GET", "findings", 1): Handler.list_findings,
+    ("POST", "findings", 2): Handler.finding_action,
+    ("GET", "sources", 1): Handler.list_sources,
+    ("POST", "sources", 1): Handler.add_source,
+    ("POST", "sources", 2): Handler.source_action,
+    ("POST", "sources", 3): Handler.source_action,
+    ("GET", "scans", 1): Handler.list_scans,
+    ("POST", "scans", 1): Handler.one_off_scan,
+    ("GET", "scans", 2): Handler.scan_detail,
+    ("POST", "triage", 1): Handler.start_triage,
+    ("GET", "job", 1): Handler.job,
+    ("GET", "providers", 1): Handler.providers,
+    ("POST", "providers", 2): Handler.test_provider,
+    ("GET", "settings", 1): Handler.get_settings,
+    ("POST", "settings", 1): Handler.save_settings,
+    ("GET", "machine", 1): Handler.machine,
+}
+
+
 def _scan_path(name: str) -> Path:
     """The findings file of the scan called `name`, which must be one in the data folder."""
-    folder = config.scans_dir()
-    path = folder / f"{name}.jsonl"
+    path = config.scans_dir() / f"{name}.jsonl"
     if "/" in name or "\\" in name or name.startswith(".") or not path.is_file():
         raise ApiError(HTTPStatus.NOT_FOUND, f"no scan called {name!r}")
     return path
 
 
-def _scan_summary(info: workspace.ScanInfo) -> dict:
+def _scan(info: workspace.ScanInfo) -> dict:
     run = workspace.latest_run(info.path)
     return {
+        **{key: value for key, value in asdict(info).items() if key != "path"},
         "name": info.path.stem,
-        "folder": info.folder,
-        "started_at": info.started_at,
-        "files_read": info.files_read,
-        "unread": info.unread,
-        "findings": info.findings,
-        "triage": _run_summary(run[0]) if run else None,
+        "triage": _run(run)["run"] if run else None,
     }
 
 
-def _run_summary(run) -> dict:
+def _run(run) -> dict:
+    settings, verdicts = run
+    timing = metrics.timing(verdicts)
     return {
-        "provider": run.provider,
-        "model": run.model,
-        "prompt_version": run.prompt_version,
-        "started_at": run.started_at,
-        "masked": run.masked,
+        "run": {
+            "provider": settings.provider,
+            "model": settings.model,
+            "prompt_version": settings.prompt_version,
+            "started_at": settings.started_at,
+            "masked": settings.masked,
+        },
+        "timing": asdict(timing) | {"tokens_per_second": timing.tokens_per_second},
     }
 
 
-def _scan_detail(path: Path) -> dict:
-    """The scan with every finding: raw value, context, prefilter's call, label, verdict."""
-    run = workspace.latest_run(path)
-    verdicts = {v.candidate_id: v for v in run[1]} if run else {}
-    findings = []
-    for candidate in read_jsonl(path):
-        decision = prefilter.decide(candidate.match)
-        verdict = verdicts.get(candidate.id)
-        findings.append(
-            {
-                "id": candidate.id,
-                "path": candidate.path,
-                "line": candidate.line,
-                "rule": candidate.rule,
-                "value": candidate.match,
-                "masked": candidate.match_masked,
-                "context": candidate.context,
-                "kept": decision.kept,
-                "dropped_by": decision.reason,
-                "label": candidate.label,
-                "verdict": {
-                    "verdict": verdict.verdict,
-                    "confidence": verdict.confidence,
-                    "reason": verdict.reason,
-                    "error": verdict.error,
-                }
-                if verdict
-                else None,
-            }
-        )
+def _finding(finding: findings.Finding) -> dict:
+    candidate, verdict = finding.candidate, finding.verdict
     return {
-        "scan": _scan_summary(workspace.info(path)),
-        "findings": findings,
+        "fingerprint": finding.fingerprint,
+        "id": candidate.id,
+        "scan": finding.scan.path.stem,
+        "source_id": finding.scan.source_id,
+        "source": finding.scan.source_name or finding.scan.location or finding.scan.path.stem,
+        "scanned_at": finding.scan.started_at,
+        "path": candidate.path,
+        "line": candidate.line,
+        "rule": candidate.rule,
+        "value": candidate.match,
+        "masked": candidate.match_masked,
+        "context": candidate.context,
+        "kept": finding.kept,
+        "dropped_by": finding.dropped_by,
+        "status": finding.status,
+        "note": finding.note,
+        "updated_at": finding.updated_at,
+        "verdict": {
+            "verdict": verdict.verdict,
+            "confidence": verdict.confidence,
+            "reason": verdict.reason,
+            "error": verdict.error,
+        }
+        if verdict
+        else None,
     }
-
-
-def _served_models(base_url: str | None) -> list[str]:
-    """What the local model server offers, or nothing if it isn't there."""
-    try:
-        return doctor.served_models(base_url or config.LOCAL_BASE_URL)
-    except OSError:
-        return []

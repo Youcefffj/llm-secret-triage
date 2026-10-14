@@ -26,7 +26,7 @@ from .scanners import gitleaks
 def _scan(args: argparse.Namespace) -> int:
     print(f"scanning {args.folder}...", file=sys.stderr)
     try:
-        out, scan = workspace.scan_folder(args.folder, progress=_progress)
+        out, scan = workspace.scan(args.folder, progress=_progress)
     except gitleaks.GitleaksError as error:
         print(f"\nerror: {error}", file=sys.stderr)
         return 1

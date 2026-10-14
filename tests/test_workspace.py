@@ -16,13 +16,15 @@ def test_a_scan_lands_in_the_data_folder_with_what_it_was(tmp_path, fake_gitleak
     files = {"acces.txt": b"password: Welcome1!", "logo.png": b"\x89PNG\x00"}
     share = share_with(tmp_path, **files)
 
-    out, scan = workspace.scan_folder(share)
+    out, scan = workspace.scan(share)
 
     assert out.parent == data_folder / "scans"
     assert out.name.startswith("share-")
     assert [c.path for c in read_jsonl(out)] == [str(share / "acces.txt")]
     about = json.loads(out.with_suffix(".json").read_text())
-    assert (about["folder"], about["files_read"], about["unread"]) == (str(share.resolve()), 1, 1)
+    assert (about["location"], about["files_read"], about["unread"]) == (str(share.resolve()), 1, 1)
+    assert (about["source_id"], about["type"]) == ("", "folder")
+    assert [u.reason for u in workspace.unread(out)] == ["binary"]
     assert "binary\t" in workspace.unread_list(out).read_text()
 
 
@@ -43,7 +45,7 @@ def test_a_file_without_its_description_still_lists(data_folder):
     path = folder / "old.jsonl"
     write_jsonl(path, [candidate(1)])
     info = workspace.info(path)
-    assert (info.folder, info.files_read, info.findings) == ("", None, 1)
+    assert (info.location, info.files_read, info.findings) == ("", None, 1)
 
 
 def candidate(number: int, match: str = "Welcome1!") -> Candidate:
@@ -94,8 +96,8 @@ def test_the_latest_run_is_the_newest_on_that_very_file(tmp_path, data_folder):
 
 def test_two_scans_in_the_same_second_keep_both(tmp_path, fake_gitleaks, monkeypatch):
     share = share_with(tmp_path, **{"acces.txt": b"password: Welcome1!"})
-    first, _ = workspace.scan_folder(share)
-    second, _ = workspace.scan_folder(share)
+    first, _ = workspace.scan(share)
+    second, _ = workspace.scan(share)
     assert first != second
     assert first.is_file() and second.is_file()
 

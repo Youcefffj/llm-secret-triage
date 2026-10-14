@@ -6,9 +6,10 @@ alone they look the same.
 
 This repository contains:
 
-- `secret-triage ui`: a web page, served on your own machine, to scan a folder
-  or a file share, go through what it finds with a model's opinion next to each
-  finding, and export the list of what to fix. In English or French;
+- `secret-triage ui`: an application served on your own machine, in English or
+  French: sources saved once and scanned on demand, a dashboard, every finding
+  with a model's opinion and a status that follows it from scan to scan, an
+  export of what to fix, and the documentation;
 - the same steps on the command line: `scan`, `review`, `triage`. Every file is
   read, inside Word, Excel, PowerPoint, PDF, Outlook and zip files too, old Office
   formats included;
@@ -82,21 +83,22 @@ secret-triage is open at http://127.0.0.1:53712/?token=…
 only this machine can reach it. Ctrl-C stops it.
 ```
 
-The browser opens on:
+The browser opens on the application, in English or French (a switch in the
+sidebar), light or dark:
 
-- **this machine**: what `doctor` checks, and what to do about what's missing;
-- **a new scan**: a local folder, a mounted share, or `\\server\share` on
-  Windows. It runs in the background, the page shows how far it got;
-- **the scans so far**, and for each one:
-  - **ask a model**: local, Claude Code or Codex, and which model;
-  - **the findings**, those the model calls secrets first, each with the 100
-    characters around it, the model's reason, and three buttons: *Real*,
-    *Not real*, *Not sure*. Tabs sort them: to review, real, not real, all, set
-    aside by the prefilter;
-  - **export what to fix**: a CSV that opens in Excel as it is, values masked;
-    and the list of files that could not be read.
+| Page | What it does |
+|---|---|
+| **Dashboard** | open, confirmed and fixed findings; charts by status, by type of secret, by source, by the model's verdict, per scan; why files were not read |
+| **Findings** | every finding of every place's latest scan: search, filters, sort, select several; a panel with its context, the model's reason, a note, and its status: *new*, *confirmed*, *false positive*, *fixed*, *risk accepted*. Export the list as a CSV that opens in Excel as it is, values masked |
+| **Sources** | the places scanned again and again, saved once: a folder, a Windows share (`\\server\share`), an archive or export (OneDrive, SharePoint, Google Drive). Test the connection, *Scan now*; or scan a place once |
+| **Scans** | every scan: duration, files read, files not read and why, the triage run on it |
+| **Models** | the local model servers found on the machine (LM Studio, Ollama, llama.cpp), Claude Code, Codex: test one on a made-up finding, pick the default |
+| **Documentation** | getting started, connecting each kind of source on Windows, macOS and Linux, choosing a model, reviewing and fixing, how it works, security, the command line, questions |
+| **Settings** | what `doctor` checks, the data folder, language and theme |
 
-The EN / FR button in the corner switches the language.
+A status is kept by the finding's file and value: scan the place again, every
+decision stays, and only what is new shows up as *new*. Scans and triage runs go
+on in the background; the page shows how far they got.
 
 The page shows raw secrets, so it is kept to this machine:
 
@@ -105,7 +107,7 @@ The page shows raw secrets, so it is kept to this machine:
   machine, or another web page open in the same browser, doesn't have it;
 - a request naming another host is refused, so a hostile web page can't reach it
   by pointing its own domain at 127.0.0.1;
-- values are masked on screen, every value of the scan, until *Show the values*
+- values are masked on screen, every value of the list, until *Show the values*
   is ticked.
 
 On a server with no screen, start it there with a fixed port and reach it through

@@ -1,7 +1,7 @@
 """The data folder, as the CLI and the web UI both use it: what goes in, and finding it again.
 
   scans/<folder>-<time>.jsonl          the findings, raw values, labels as given
-  scans/<folder>-<time>.json           what was scanned, when, how many files were read
+  scans/<folder>-<time>.json           what was scanned (which source), when, files read
   scans/<folder>-<time>-unread.txt     the files that could not be read, and why
   runs/<file>-<provider>-<model>-<prompt>-<time>.jsonl   a triage run on a scan or corpus
 """
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import config, pipeline, prefilter, prompts, triage
+from . import config, pipeline, prefilter, prompts, registry, triage
 from .models import (
     Candidate,
     Run,
@@ -25,6 +25,7 @@ from .models import (
     write_jsonl,
     write_run,
 )
+from .sources import archive as archive_source
 from .sources import folder as folder_source
 
 
@@ -33,40 +34,67 @@ class ScanInfo:
     """A scan as listed: the findings file and what the scan was."""
 
     path: Path
-    folder: str             # what was scanned. empty for a file without its .json
+    location: str           # what was scanned. empty for a file without its .json
+    source_id: str          # the saved source it was, empty for a one-off scan
+    source_name: str
+    type: str               # folder, windows-share, archive
     started_at: str
+    finished_at: str
     files_read: int | None
     unread: int | None
     findings: int
 
 
-def scan_folder(
-    folder: Path, progress: Callable[[int], None] = lambda done: None
+def scan(
+    location: Path,
+    *,
+    kind: str = registry.FOLDER,
+    source: registry.Source | None = None,
+    progress: Callable[[int], None] = lambda done: None,
 ) -> tuple[Path, pipeline.Scan]:
-    """Scan `folder` into the data folder. Returns the findings file and the scan."""
+    """Scan `location` into the data folder. Returns the findings file and the scan."""
     started = datetime.now()
-    scan = pipeline.run(folder_source.walk(folder), progress=progress)
+    walk = archive_source.walk if kind == registry.ARCHIVE else folder_source.walk
+    files = walk(location)
+    found = pipeline.run(files, progress=progress)
     # timestamped, so a second scan never overwrites the labels of the first
-    out = _new_file(config.scans_dir(), f"{folder.resolve().name}-{started:%Y%m%d-%H%M%S}")
-    write_jsonl(out, scan.candidates)
+    stem = re.sub(r"[^\w.-]+", "-", source.name if source else location.resolve().name).strip("-")
+    out = _new_file(config.scans_dir(), f"{stem or 'scan'}-{started:%Y%m%d-%H%M%S}")
+    write_jsonl(out, found.candidates)
     about = {
-        "folder": str(folder.resolve()),
+        "location": str(location.resolve()),
+        "source_id": source.id if source else "",
+        "source_name": source.name if source else "",
+        "type": kind,
         "started_at": started.isoformat(timespec="seconds"),
         "finished_at": datetime.now().isoformat(timespec="seconds"),
-        "files_read": scan.read,
-        "unread": len(scan.unread),
+        "files_read": found.read,
+        "unread": len(found.unread),
     }
     out.with_suffix(".json").write_text(json.dumps(about, indent=1), encoding="utf-8")
-    if scan.unread:
+    if found.unread:
         # a password in one of these went unseen: the list says which ones to open by hand
         unread_list(out).write_text(
             "".join(
                 f"{u.reason}\t{u.path}" + (f"\t{u.detail}" if u.detail else "") + "\n"
-                for u in sorted(scan.unread, key=lambda u: (u.reason, u.path))
+                for u in sorted(found.unread, key=lambda u: (u.reason, u.path))
             ),
             encoding="utf-8",
         )
-    return out, scan
+    return out, found
+
+
+def unread(scan_file: Path) -> list[pipeline.Unread]:
+    """The files a scan could not read, as its list has them."""
+    listed = unread_list(scan_file)
+    if not listed.is_file():
+        return []
+    entries = []
+    for line in listed.read_text(encoding="utf-8").splitlines():
+        reason, _, rest = line.partition("\t")
+        path, _, detail = rest.partition("\t")
+        entries.append(pipeline.Unread(path, reason, detail))
+    return entries
 
 
 def _new_file(folder: Path, name: str) -> Path:
@@ -99,15 +127,19 @@ def scans() -> list[ScanInfo]:
     return [info(path) for path in paths]
 
 
-def info(scan: Path) -> ScanInfo:
-    about_file = scan.with_suffix(".json")
+def info(scan_file: Path) -> ScanInfo:
+    about_file = scan_file.with_suffix(".json")
     about = json.loads(about_file.read_text(encoding="utf-8")) if about_file.is_file() else {}
-    with scan.open(encoding="utf-8") as handle:
+    with scan_file.open(encoding="utf-8") as handle:
         findings = sum(1 for line in handle if line.strip())
     return ScanInfo(
-        path=scan,
-        folder=about.get("folder", ""),
+        path=scan_file,
+        location=about.get("location") or about.get("folder", ""),
+        source_id=about.get("source_id", ""),
+        source_name=about.get("source_name", ""),
+        type=about.get("type", registry.FOLDER),
         started_at=about.get("started_at", ""),
+        finished_at=about.get("finished_at", ""),
         files_read=about.get("files_read"),
         unread=about.get("unread"),
         findings=findings,

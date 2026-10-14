@@ -52,6 +52,9 @@ def wait_for_job(base, token):
     raise AssertionError("the job never ended")
 
 
+# ---------- what keeps the page to this machine
+
+
 def test_the_page_needs_the_token_from_the_terminal(ui):
     base, token = ui
     assert call(base, "/")[0] == 403
@@ -77,11 +80,13 @@ def test_a_request_for_another_host_is_refused(ui):
     assert call(base, "/api/scans", token=token, host="evil.example:80")[0] == 403
 
 
-def test_static_files_are_served_and_nothing_else(ui):
+def test_the_application_files_are_served_and_nothing_else(ui):
     base, _ = ui
-    assert call(base, "/static/app.js")[0] == 200
-    assert call(base, "/static/style.css")[0] == 200
+    for path in ("/static/app.js", "/static/style.css", "/static/pages/findings.js",
+                 "/static/vendor/preact-htm.js", "/static/icon.svg"):
+        assert call(base, path)[0] == 200, path
     assert call(base, "/static/../server.py")[0] == 404
+    assert call(base, "/static/%2e%2e/server.py")[0] == 404
     assert call(base, "/static/index.html")[0] == 404  # only through / with the token
 
 
@@ -91,54 +96,79 @@ def test_a_scan_name_outside_the_data_folder_is_not_found(ui):
     assert call(base, "/api/scans/nope", token)[0] == 404
 
 
-def test_doctor_reports_on_this_machine(ui):
-    base, token = ui
-    status, _, checks = call(base, "/api/doctor?base_url=http://127.0.0.1:9/v1", token)
-    assert status == 200
-    assert {check["name"] for check in checks} >= {"gitleaks", "data", "model-server"}
+# ---------- the journey: a source, a scan, a model, a decision, an export
 
 
-def test_from_scan_to_export(ui, tmp_path, fake_gitleaks, openai_server):
+def test_from_a_source_to_an_export(ui, tmp_path, fake_gitleaks, openai_server):
     base, token = ui
     share = tmp_path / "share"
     share.mkdir()
     (share / "acces.txt").write_text("password: Welcome1!")
+    (share / "logo.png").write_bytes(b"\x89PNG\x00")
 
-    # scan, in the background
-    status, _, job = call(base, "/api/scans", token, {"folder": str(share)})
-    assert (status, job["kind"]) == (202, "scan")
-    job = wait_for_job(base, token)
-    assert job["state"] == "done"
-    _, _, scans = call(base, "/api/scans", token)
-    assert [scan["name"] for scan in scans] == [job["scan"]]
-    assert scans[0]["folder"] == str(share.resolve())
+    # a source, tested, saved
+    place = {"type": "folder", "location": str(share)}
+    assert call(base, "/api/sources/check", token, place)[2]["ok"]
+    status, _, source = call(base, "/api/sources", token,
+                             {"name": "Compta", "type": "folder", "location": str(share)})
+    assert status == 201
+
+    # scanned, in the background
+    status, _, job = call(base, f"/api/sources/{source['id']}/scan", token, {})
+    assert (status, job["kind"], job["label"]) == (202, "scan", "Compta")
+    assert wait_for_job(base, token)["state"] == "done"
+    _, _, (listed,) = call(base, "/api/sources", token)
+    assert listed["last_scan"]["findings"] == 1
 
     # the finding, raw for the page on this machine
-    name = job["scan"]
-    _, _, detail = call(base, f"/api/scans/{name}", token)
-    (finding,) = detail["findings"]
+    _, _, (finding,) = call(base, "/api/findings", token)
     assert (finding["value"], finding["masked"]) == ("Welcome1!", "*********")
-    assert finding["kept"]
-    assert finding["verdict"] is None
+    assert finding["status"] == "new"
+    assert finding["source"] == "Compta" and finding["verdict"] is None
 
-    # a model's opinion
+    # a model's opinion, with the default settings pointed at a fake local server
     model_url, _, _ = openai_server
-    body = {"provider": "local", "model": "google/gemma-4-12b-qat", "base_url": model_url}
-    assert call(base, f"/api/scans/{name}/triage", token, body)[0] == 202
+    call(base, "/api/settings", token, {"base_url": model_url})
+    assert call(base, "/api/triage", token, {})[0] == 202
     assert wait_for_job(base, token)["state"] == "done"
-    _, _, detail = call(base, f"/api/scans/{name}", token)
-    assert detail["findings"][0]["verdict"]["verdict"] == "secret"
-    assert detail["scan"]["triage"]["model"] == "google/gemma-4-12b-qat"
+    _, _, (finding,) = call(base, "/api/findings", token)
+    assert finding["verdict"]["verdict"] == "secret"
 
-    # a human's answer, then the list to fix
-    label = {"id": finding["id"], "label": "secret"}
-    assert call(base, f"/api/scans/{name}/label", token, label)[0] == 200
-    status, headers, csv_bytes = call(base, f"/api/scans/{name}/export?lang=fr", token)
-    assert status == 200
-    assert "attachment" in headers["Content-Disposition"]
+    # a decision, a note, then the dashboard and the export
+    body = {"fingerprints": [finding["fingerprint"]], "status": "confirmed"}
+    assert call(base, "/api/findings/status", token, body)[2] == {"changed": 1}
+    note = {"fingerprint": finding["fingerprint"], "note": "INC-42"}
+    call(base, "/api/findings/note", token, note)
+    _, _, overview = call(base, "/api/overview", token)
+    assert overview["by_status"]["confirmed"] == 1
+    assert overview["unread"] == {"binary": 1}
+    status, headers, csv_bytes = call(base, "/api/findings/export", token, {"lang": "fr"})
     text = csv_bytes.decode("utf-8")
-    assert "confirmé;" in text
+    assert "attachment" in headers["Content-Disposition"]
+    assert "confirmé;Compta" in text and "INC-42" in text
     assert "Welcome1!" not in text
+
+    # the scan page: its finding, its unread file, its run
+    _, _, scans = call(base, "/api/scans", token)
+    _, _, detail = call(base, f"/api/scans/{scans[0]['name']}", token)
+    assert [u["reason"] for u in detail["unread"]] == ["binary"]
+    assert detail["run"]["run"]["provider"] == "local"
+    assert detail["latest"] is True
+
+
+def test_a_one_off_scan_checks_its_location_first(ui, tmp_path):
+    base, token = ui
+    body = {"type": "folder", "location": str(tmp_path / "x")}
+    status, _, error = call(base, "/api/scans", token, body)
+    assert status == 400
+    assert "missing" in error["error"]
+
+
+def test_nothing_to_triage_says_so(ui):
+    base, token = ui
+    status, _, error = call(base, "/api/triage", token, {})
+    assert status == 400
+    assert "nothing left" in error["error"]
 
 
 def test_one_job_at_a_time(ui, tmp_path, monkeypatch):
@@ -146,15 +176,16 @@ def test_one_job_at_a_time(ui, tmp_path, monkeypatch):
     started = threading.Event()
     release = threading.Event()
 
-    def slow(folder, progress):
+    def slow(location, **kwargs):
         started.set()
         release.wait(5)
         raise RuntimeError("stopped by the test")
 
-    monkeypatch.setattr(server.workspace, "scan_folder", slow)
-    assert call(base, "/api/scans", token, {"folder": str(tmp_path)})[0] == 202
+    monkeypatch.setattr(server.workspace, "scan", slow)
+    body = {"type": "folder", "location": str(tmp_path)}
+    assert call(base, "/api/scans", token, body)[0] == 202
     started.wait(5)
-    status, _, error = call(base, "/api/scans", token, {"folder": str(tmp_path)})
+    status, _, error = call(base, "/api/scans", token, body)
     assert status == 409
     assert "already running" in error["error"]
     release.set()
@@ -162,8 +193,22 @@ def test_one_job_at_a_time(ui, tmp_path, monkeypatch):
     assert (job["state"], job["message"]) == ("failed", "stopped by the test")
 
 
-def test_scanning_something_that_is_not_a_folder_is_refused(ui, tmp_path):
+def test_the_models_page_sees_servers_and_tests_a_provider(ui, openai_server):
     base, token = ui
-    status, _, error = call(base, "/api/scans", token, {"folder": str(tmp_path / "nowhere")})
-    assert status == 400
-    assert "not a folder" in error["error"]
+    model_url, _, _ = openai_server
+    call(base, "/api/settings", token, {"base_url": model_url})
+    _, _, providers = call(base, "/api/providers", token)
+    custom = [s for s in providers["servers"] if s["base_url"] == model_url]
+    assert custom[0]["models"] == ["google/gemma-4-12b-qat"]
+    assert set(providers["clis"]) == {"claude", "codex"}
+
+    body = {"provider": "local", "model": "google/gemma-4-12b-qat", "base_url": model_url}
+    status, _, result = call(base, "/api/providers/test", token, body)
+    assert (status, result["verdict"], result["masked"]) == (200, "secret", False)
+
+
+def test_the_settings_page_reports_on_this_machine(ui, data_folder):
+    base, token = ui
+    _, _, machine = call(base, "/api/machine", token)
+    assert machine["data_dir"] == str(data_folder)
+    assert {check["name"] for check in machine["checks"]} >= {"gitleaks", "data", "model-server"}

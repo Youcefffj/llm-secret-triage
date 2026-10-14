@@ -298,6 +298,21 @@ def judge(
     )
 
 
+def probe(provider: Provider) -> Verdict:
+    """Ask the provider about one made-up finding: does it answer, how, and how fast."""
+    made_up = Candidate(
+        id="probe",
+        detector="probe",
+        source="probe",
+        path="share/it/deploy.ps1",
+        line=3,
+        rule="password-assignment",
+        match="Welcome1!",
+        context='$server = "srv-app01"\n$user = "svc_backup"\n$password = "Welcome1!"\n',
+    )
+    return judge(provider, prompts.CURRENT, made_up, time.monotonic())
+
+
 def run(
     candidates: Sequence[Candidate],
     provider: Provider,

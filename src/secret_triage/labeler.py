@@ -5,7 +5,7 @@ stop anywhere and resume where it left off.
 """
 
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -56,19 +56,24 @@ def review(
             _save(path, candidates)
 
 
-def set_label(path: Path, candidate_id: str, label: str | None) -> Candidate:
-    """Label one candidate of the scan file, or clear its label with None. Saved at once."""
-    if label not in (LABEL_SECRET, LABEL_NOT_SECRET, None):
-        raise ValueError(f"not a label: {label!r}")
+def set_labels(path: Path, labels: Mapping[str, str | None]) -> None:
+    """Label candidates of the scan file by id, None clearing a label. Saved in one write."""
+    for label in labels.values():
+        if label not in (LABEL_SECRET, LABEL_NOT_SECRET, None):
+            raise ValueError(f"not a label: {label!r}")
     candidates = list(read_jsonl(path))
-    for index, candidate in enumerate(candidates):
-        if candidate.id == candidate_id:
-            candidates[index] = replace(
-                candidate, label=label, label_source="human" if label else None
-            )
-            _save(path, candidates)
-            return candidates[index]
-    raise KeyError(candidate_id)
+    missing = set(labels) - {candidate.id for candidate in candidates}
+    if missing:
+        raise KeyError(f"not in {path.name}: {', '.join(sorted(missing))}")
+    _save(
+        path,
+        [
+            replace(c, label=labels[c.id], label_source="human" if labels[c.id] else None)
+            if c.id in labels
+            else c
+            for c in candidates
+        ],
+    )
 
 
 def card(candidate: Candidate, number: int, total: int) -> str:
