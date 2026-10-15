@@ -63,7 +63,13 @@ export function browserLanguage() {
 export function translator(lang) {
   const words = STRINGS[lang] || STRINGS.en;
   const rules = RULE_NAMES[lang] || RULE_NAMES.en;
+  // one or several: French counts 0 and 1 as one, English only 1
+  const single = (n) => {
+    const value = Number(String(n).replace(/[^\d-]/g, ""));
+    return lang === "fr" ? Math.abs(value) < 2 : value === 1;
+  };
   const t = (key, params = {}) => {
+    if (params.n !== undefined && single(params.n) && (words[key + ".one"] ?? STRINGS.en[key + ".one"])) key += ".one";
     const text = words[key] ?? STRINGS.en[key] ?? key;
     return text.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ""));
   };

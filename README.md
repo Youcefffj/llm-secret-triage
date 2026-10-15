@@ -7,7 +7,7 @@ alone they look the same.
 This repository contains:
 
 - `secret-triage ui`: an application served on your own machine, in English or
-  French: sources saved once and scanned on demand, a dashboard, every finding
+  French: sources saved once and scanned on demand, an overview, every finding
   with a model's opinion and a status that follows it from scan to scan, an
   export of what to fix, and the documentation;
 - the same steps on the command line: `scan`, `review`, `triage`. Every file is
@@ -86,17 +86,16 @@ only this machine can reach it. Ctrl-C stops it.
 ```
 
 The browser opens on the application, in English or French (a switch in the
-sidebar), light or dark:
+header), light or dark. Six tabs:
 
-| Page | What it does |
+| Tab | What it does |
 |---|---|
-| **Dashboard** | open, confirmed and fixed findings; charts by status, by type of secret, by source, by the model's verdict, per scan; why files were not read |
-| **Findings** | every finding of every place's latest scan: search, filters, sort, select several; a panel with its context, the model's reason, a note, and its status: *new*, *confirmed*, *false positive*, *fixed*, *risk accepted*. Export the list as a CSV that opens in Excel as it is, values masked |
+| **Overview** | what is waiting (new findings to decide on, confirmed secrets to fix), the findings by status, each source with its last scan, what is left to handle and its files not read |
+| **Findings** | every finding of every place's latest scan, open or closed: search, filter by status, source, type and the model's verdict, select several and mark them. Each finding has its own page: its context, the model's reason, a note, and its status: *new*, *confirmed*, *false positive*, *fixed*, *risk accepted*. Export the list as a CSV that opens in Excel as it is, values masked |
 | **Sources** | the places scanned again and again, saved once: a folder, a Windows share (`\\server\share`), an SMB share read over the network with an account from any system, an archive or export (OneDrive, SharePoint, Google Drive), a Confluence (Cloud or Data Center: pages, blog posts, comments, attachments, and the lines page history still keeps), a Git repository on any host or every repository of a Bitbucket (every commit of every branch), a SharePoint site, a Teams team's files or a OneDrive (through Microsoft Graph, as an application registered in Entra ID). Test the connection, *Scan now*; or scan a place once |
-| **Scans** | every scan: duration, files read, files not read and why, the triage run on it |
-| **Models** | the local model servers found on the machine (LM Studio, Ollama, llama.cpp), Claude Code, Codex: test one on a made-up finding, pick the default |
-| **Documentation** | getting started, connecting each kind of source on Windows, macOS and Linux, choosing a model, reviewing and fixing, how it works, security, the command line, questions |
-| **Settings** | what `doctor` checks, the data folder, language and theme |
+| **History** | every scan: duration, files read, files not read and why, the triage run on it |
+| **Settings** | the AI model (the local model servers found on the machine, LM Studio, Ollama, llama.cpp, or Claude Code, Codex: test one on a made-up finding, pick the default), what `doctor` checks, language and theme, the data folder |
+| **Help** | getting started, connecting each kind of source on Windows, macOS and Linux, choosing a model, reviewing and fixing, how it works, security, the command line, questions |
 
 A status is kept by the finding's file and value: scan the place again, every
 decision stays, and only what is new shows up as *new*. Scans and triage runs go

@@ -4,7 +4,6 @@
 export const ARTICLES = [
   {
     id: "start",
-    icon: "play",
     en: {
       title: "Getting started",
       blocks: [
@@ -19,7 +18,7 @@ export const ARTICLES = [
         ["h", "3. Add a source and scan it"],
         ["p", "On **Sources**, add the folders, Windows shares and exports to watch, test the connection, then **Scan now**. A scan of a few thousand files takes seconds; a large share, minutes."],
         ["h", "4. Let a model sort the findings"],
-        ["p", "On **Findings**, **Ask the model**. Each finding is read with the 100 characters around it, and gets a verdict: secret or not a secret, with a reason. Pick the model on the **Models** page."],
+        ["p", "On **Findings**, **Ask the model**. Each finding is read with the 100 characters around it, and gets a verdict: secret or not a secret, with a reason. Pick the model in **Settings › AI model**."],
         ["h", "5. Decide, fix, track"],
         ["p", "Open each finding, mark it **Confirmed** or **False positive**, have it fixed, then mark it **Fixed**. The next scan keeps every decision. **Export CSV** gives the list to pass on, values masked."],
       ],
@@ -38,7 +37,7 @@ export const ARTICLES = [
         ["h", "3. Ajouter une source et la scanner"],
         ["p", "Dans **Sources**, ajoutez les dossiers, partages Windows et exports à surveiller, testez la connexion, puis **Scanner**. Quelques milliers de fichiers se scannent en quelques secondes ; un gros partage, en quelques minutes."],
         ["h", "4. Laisser un modèle trier"],
-        ["p", "Dans **Trouvailles**, **Demander au modèle**. Chaque trouvaille est lue avec les 100 caractères autour d'elle et reçoit un verdict, secret ou pas, avec une raison. Le modèle se choisit dans la page **Modèles**."],
+        ["p", "Dans **Trouvailles**, **Demander au modèle**. Chaque trouvaille est lue avec les 100 caractères autour d'elle et reçoit un verdict, secret ou pas, avec une raison. Le modèle se choisit dans **Réglages › Modèle d'IA**."],
         ["h", "5. Décider, corriger, suivre"],
         ["p", "Ouvrez chaque trouvaille, marquez-la **Confirmé** ou **Faux positif**, faites-la corriger, puis marquez-la **Corrigé**. Le scan suivant garde chaque décision. **Exporter en CSV** donne la liste à transmettre, valeurs masquées."],
       ],
@@ -46,7 +45,6 @@ export const ARTICLES = [
   },
   {
     id: "sources",
-    icon: "sources",
     en: {
       title: "Connecting sources",
       blocks: [
@@ -190,7 +188,6 @@ export const ARTICLES = [
   },
   {
     id: "models",
-    icon: "models",
     en: {
       title: "Choosing a model",
       blocks: [
@@ -201,7 +198,7 @@ export const ARTICLES = [
           "Install **LM Studio** (lmstudio.ai), on Windows, macOS or Linux.",
           "Download a model: **Gemma 4 12B QAT** is the one the tool is built and measured with (7 GB, 16 GB of memory is comfortable).",
           "Load it, and start the server: in LM Studio's Developer tab, or `lms server start`.",
-          "On the **Models** page, the server shows up at `http://localhost:1234/v1`: pick the model, **Test**, **Use as default**.",
+          "In **Settings › AI model**, the server shows up at `http://localhost:1234/v1`: pick the model, **Test**, **Use as default**.",
         ]],
         ["p", "Ollama (`http://localhost:11434/v1`) and llama.cpp's server (`http://localhost:8080/v1`) are found the same way."],
         ["h", "A subscription: Claude Code or Codex"],
@@ -225,7 +222,7 @@ export const ARTICLES = [
           "Installez **LM Studio** (lmstudio.ai), sous Windows, macOS ou Linux.",
           "Téléchargez un modèle : **Gemma 4 12B QAT** est celui avec lequel l'outil est construit et mesuré (7 Go, 16 Go de mémoire sont confortables).",
           "Chargez-le et démarrez le serveur : onglet Developer de LM Studio, ou `lms server start`.",
-          "Dans la page **Modèles**, le serveur apparaît à `http://localhost:1234/v1` : choisissez le modèle, **Tester**, **Utiliser par défaut**.",
+          "Dans **Réglages › Modèle d'IA**, le serveur apparaît à `http://localhost:1234/v1` : choisissez le modèle, **Tester**, **Utiliser par défaut**.",
         ]],
         ["p", "Ollama (`http://localhost:11434/v1`) et le serveur de llama.cpp (`http://localhost:8080/v1`) sont détectés de la même façon."],
         ["h", "Un abonnement : Claude Code ou Codex"],
@@ -242,7 +239,6 @@ export const ARTICLES = [
   },
   {
     id: "review",
-    icon: "findings",
     en: {
       title: "Reviewing and fixing",
       blocks: [
@@ -308,7 +304,6 @@ export const ARTICLES = [
   },
   {
     id: "how",
-    icon: "scans",
     en: {
       title: "How it works",
       blocks: [
@@ -338,7 +333,6 @@ export const ARTICLES = [
   },
   {
     id: "security",
-    icon: "lock",
     en: {
       title: "Security and privacy",
       blocks: [
@@ -372,7 +366,6 @@ export const ARTICLES = [
   },
   {
     id: "cli",
-    icon: "scans",
     en: {
       title: "Command line",
       blocks: [
@@ -410,14 +403,13 @@ export const ARTICLES = [
   },
   {
     id: "faq",
-    icon: "alert",
     en: {
       title: "Questions and problems",
       blocks: [
         ["h", "“gitleaks not found”"],
         ["p", "Run `secret-triage setup` in a terminal. Behind a proxy that blocks GitHub, install gitleaks 8.30.1 by hand and put it on the PATH."],
         ["h", "“No local model server answers”"],
-        ["p", "Start LM Studio's server (`lms server start`) or Ollama, or choose Claude Code or Codex on the Models page. The scan itself needs no model."],
+        ["p", "Start LM Studio's server (`lms server start`) or Ollama, or choose Claude Code or Codex in Settings › AI model. The scan itself needs no model."],
         ["h", "Many files “not read”"],
         ["p", "Open the scan, tab **Files not read**, and filter by reason. Binaries (images, executables) are expected. Password-protected Office files and PDFs must be opened by hand. “Cannot be opened”: the account lacks the right."],
         ["h", "A finding comes back after it was fixed"],
@@ -434,7 +426,7 @@ export const ARTICLES = [
         ["h", "« gitleaks not found »"],
         ["p", "Lancez `secret-triage setup` dans un terminal. Derrière un proxy qui bloque GitHub, installez gitleaks 8.30.1 à la main et mettez-le dans le PATH."],
         ["h", "« Aucun serveur de modèle local ne répond »"],
-        ["p", "Démarrez le serveur de LM Studio (`lms server start`) ou Ollama, ou choisissez Claude Code ou Codex dans la page Modèles. Le scan lui-même n'a pas besoin de modèle."],
+        ["p", "Démarrez le serveur de LM Studio (`lms server start`) ou Ollama, ou choisissez Claude Code ou Codex dans Réglages › Modèle d'IA. Le scan lui-même n'a pas besoin de modèle."],
         ["h", "Beaucoup de fichiers « non lus »"],
         ["p", "Ouvrez le scan, onglet **Fichiers non lus**, et filtrez par raison. Les binaires (images, exécutables) sont normaux. Les fichiers Office et PDF protégés par mot de passe sont à ouvrir à la main. « Impossible à ouvrir » : le compte n'a pas le droit."],
         ["h", "Une trouvaille revient après avoir été corrigée"],

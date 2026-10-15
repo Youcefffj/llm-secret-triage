@@ -1,7 +1,7 @@
 // the application: the frame around the pages, the route, the job under way, the toasts
 import { html, render, useCallback, useEffect, useMemo, useRef, useState } from "./vendor/preact-htm.js";
 import { AppContext, api, browserLanguage, remember, translator, useApp } from "./lib/core.js";
-import { Icon } from "./components/ui.js";
+import { Counter, Icon } from "./components/ui.js";
 import { link } from "./lib/route.js";
 import { Dashboard } from "./pages/dashboard.js";
 import { Findings } from "./pages/findings.js";
@@ -36,13 +36,11 @@ function parse(hash) {
 
 function App() {
   const [route, setRoute] = useState(parse(location.hash));
-  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     let page = parse(location.hash).page;
     const onChange = () => {
       const next = parse(location.hash);
       setRoute(next);
-      setMenuOpen(false);
       // a new page starts at the top. a filter typed on the same page keeps its place
       if (next.page !== page) window.scrollTo(0, 0);
       page = next.page;
@@ -110,6 +108,12 @@ function App() {
   const watchJob = useCallback(() => { watching.current = true; poll(); }, [poll]);
   useEffect(() => { poll(); return () => clearInterval(timer.current); }, [poll]);
 
+  // the number on the Findings tab: what is still open
+  const [open, setOpen] = useState(0);
+  useEffect(() => {
+    api("overview").then((o) => setOpen(o.by_status.new + o.by_status.confirmed)).catch(() => {});
+  }, [version]);
+
   const navigate = useCallback((hash) => { location.hash = hash; }, []);
   const context = { t, lang, setLang, theme, setTheme, version, bump, job, watchJob, toast, navigate };
   const Page = PAGES[route.page];
@@ -117,30 +121,29 @@ function App() {
   return html`<${AppContext.Provider} value=${context}>
     <div class="app">
       <header class="header">
-        <div class="header-inner">
-          <a class="brand" href=${link("dashboard")}>
-            <span class="brand-mark"><${Icon} name="lock" size=${15} /></span>
-            <span>secret-triage</span>
-          </a>
-          <nav class=${menuOpen ? "nav open" : "nav"} aria-label="Menu">
-            ${NAV.map((page) => html`<a key=${page} href=${link(page)}
-              class=${route.page === page ? "nav-link active" : "nav-link"}
-              aria-current=${route.page === page ? "page" : undefined}>${t("nav." + page)}</a>`)}
-          </nav>
+        <div class="header-top">
+          <a class="brand" href=${link("dashboard")}><${Icon} name="lock" size=${20} />secret-triage</a>
           <div class="header-side">
             <${JobIndicator} job=${job} />
-            <button type="button" class="header-btn" onClick=${() => setLang(lang === "fr" ? "en" : "fr")}
-              title=${t("lang.switch")}>${lang === "fr" ? "EN" : "FR"}</button>
-            <button type="button" class="header-btn menu-btn" aria-label="Menu" aria-expanded=${menuOpen}
-              onClick=${() => setMenuOpen(!menuOpen)}><${Icon} name="menu" /></button>
+            <button type="button" class="btn btn-sm" onClick=${() => setLang(lang === "fr" ? "en" : "fr")}
+              title=${t("lang.switch")}>${lang === "fr" ? "English" : "Français"}</button>
           </div>
         </div>
+        <nav class="header-nav" aria-label="Menu">
+          ${NAV.map((page) => html`<a key=${page} href=${link(page)}
+            class=${route.page === page ? "nav-link active" : "nav-link"}
+            aria-current=${route.page === page ? "page" : undefined}>
+            <span class="nav-text">${t("nav." + page)}</span>
+            ${page === "findings" && open ? html`<${Counter} value=${t.number(open)} />` : null}
+          </a>`)}
+        </nav>
       </header>
       <main class="content" id="content">
         <${Page} route=${route} key=${route.page} />
       </main>
       <div class="toasts" aria-live="polite">
         ${toasts.map((item) => html`<div key=${item.id} class=${`toast toast-${item.kind}`} role="status">
+          <${Icon} name=${item.kind === "success" ? "check" : item.kind === "danger" ? "alert" : "info"} />
           <span>${item.text}</span>
           ${item.action ? html`<a href=${item.action.href}>${item.action.label}</a>` : null}
         </div>`)}
@@ -151,13 +154,13 @@ function App() {
 
 function JobIndicator({ job }) {
   const { t } = useApp();
-  if (!job || job.state !== "running") return html`<span class="job-idle"></span>`;
+  if (!job || job.state !== "running") return null;
   const share = job.total ? Math.round((100 * job.done) / job.total) : null;
-  return html`<div class="job-indicator" role="status">
+  return html`<div class="job" role="status">
     <span class="spinner" aria-hidden="true"></span>
     <span class="job-text">${t("job." + job.kind, { label: job.label, done: t.number(job.done), total: job.total ?? "…" })}</span>
-    ${share !== null ? html`<svg class="job-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">
-      <rect class="bar-bg" width="100" height="4" rx="2" /><rect class="bar-fill" width=${share} height="4" rx="2" /></svg>` : null}
+    ${share !== null ? html`<svg class="job-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+      <rect class="bar-bg" width="100" height="6" rx="3" /><rect class="bar-fill" width=${share} height="6" rx="3" /></svg>` : null}
   </div>`;
 }
 

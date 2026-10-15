@@ -2,10 +2,7 @@
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
 import { api, post, useApp } from "../lib/core.js";
 import { link } from "../lib/route.js";
-import {
-  Button, Callout, Card, Drawer, Empty, ErrorNote, Field, Icon, Loading, PageHeader,
-  Hint,
-} from "../components/ui.js";
+import { Blankslate, Button, ErrorNote, Field, Flash, Icon, Loading, PageHead } from "../components/ui.js";
 
 // what a successful check found, worded for the kind of place
 function reachable(t, type, detail) {
@@ -26,6 +23,7 @@ export const TYPES = [
   ["bitbucket", "code"],
   ["sharepoint", "cloud"],
 ];
+export const TYPE_ICON = Object.fromEntries(TYPES);
 
 // the kinds that log in: what their account, secret and scope fields are called
 const LOGIN = {
@@ -44,28 +42,24 @@ const LOGIN = {
 };
 // what can be scanned once without saving it: what needs no token
 const QUICK_TYPES = TYPES.filter(([id]) => !LOGIN[id] || id === "smb");
-const TYPE_ICON = Object.fromEntries(TYPES);
 
 export function Sources({ route }) {
-  const { t, version, navigate, toast, watchJob } = useApp();
+  const which = route.params.add ? "new" : route.rest[0];
+  return which ? html`<${SourceForm} id=${which} key=${which} />` : html`<${SourceList} />`;
+}
+
+function SourceList() {
+  const { t, version, toast, watchJob } = useApp();
   const [sources, setSources] = useState(null);
   const [error, setError] = useState(null);
-  const [editing, setEditing] = useState(route.params.add ? {} : null);
   const load = () => { setError(null); api("sources").then(setSources).catch(setError); };
   useEffect(load, [version]);
 
-  const close = () => { setEditing(null); if (route.params.add) navigate(link("sources")); };
-  const scan = async (source) => {
-    try {
-      await post(`sources/${source.id}/scan`);
-      watchJob();
-    } catch (failure) {
-      toast(t("common.error", { message: failure.message }), "danger");
-    }
-  };
+  const scan = (source) => post(`sources/${source.id}/scan`).then(watchJob)
+    .catch((failure) => toast(t("common.error", { message: failure.message }), "danger"));
   const test = async (source) => {
     const result = await post(`sources/${source.id}/check`).catch((failure) => ({ ok: false, reason: "", detail: failure.message }));
-    toast(result.ok ? reachable(t, source.type, result.detail) : `${t("check." + result.reason)} ${result.detail || ""}`,
+    toast(result.ok ? `${source.name} : ${reachable(t, source.type, result.detail)}` : `${t("check." + result.reason)} ${result.detail || ""}`,
       result.ok ? "success" : "danger");
   };
 
@@ -73,42 +67,37 @@ export function Sources({ route }) {
   if (!sources) return html`<${Loading} />`;
 
   return html`
-    <${PageHeader} title=${t("sources.title")} subtitle=${t("sources.subtitle")}>
-      <${Button} kind="primary" icon="plus" onClick=${() => setEditing({})}>${t("sources.add")}</${Button}>
-    </${PageHeader}>
-    <${Hint}>${t("hint.sources")}</${Hint}>
+    <${PageHead} title=${t("sources.title")} meta=${t("hint.sources")}>
+      <a class="btn btn-primary" href=${link("sources", ["new"])}>${t("sources.add")}</a>
+    </${PageHead}>
 
-    ${!sources.length ? html`<${Card}><${Empty} icon="sources" title=${t("sources.empty")}
-        action=${html`<${Button} kind="primary" icon="plus" onClick=${() => setEditing({})}>${t("sources.add")}</${Button}>`} /></${Card}>`
-    : html`<div class="source-grid">
-      ${sources.map((source) => html`<article key=${source.id} class="card source-card">
-        <div class="source-top">
-          <span class="source-icon"><${Icon} name=${TYPE_ICON[source.type] || "folder"} size=${20} /></span>
-          <div class="source-title">
-            <h2>${source.name}</h2>
-            <span class="badge badge-muted">${t("type." + source.type)}</span>
+    <div class="box">
+      <div class="box-header"><h2 class="box-title">${t("sources.count", { n: sources.length })}</h2></div>
+      ${!sources.length ? html`<${Blankslate} icon="sources" title=${t("sources.empty")}
+          actions=${html`<a class="btn btn-primary" href=${link("sources", ["new"])}>${t("sources.add")}</a>`} />`
+      : sources.map((source) => html`<div key=${source.id} class="box-row">
+        <${Icon} name=${TYPE_ICON[source.type] || "folder"} />
+        <div class="row-main">
+          <a class="row-title" href=${link("sources", [source.id])}>${source.name}</a>
+          <span class="label">${t("type." + source.type)}</span>
+          <div class="row-meta">
+            <span class="mono">${source.location}</span>
+            <span class="sep"></span>
+            ${source.last_scan ? html`
+              <a href=${link("scans", [source.last_scan.name])}>${t("sources.lastScan")} ${t.date(source.last_scan.started_at)}</a>
+              <span class="sep"></span>
+              <a href=${link("findings", [], { source: source.name, status: "all" })}>${t("sources.findings", { n: t.number(source.last_scan.findings) })}</a>`
+            : html`${t("sources.lastScan")} : ${t("common.never")}`}
           </div>
-          <button type="button" class="icon-btn" aria-label=${t("common.edit")} onClick=${() => setEditing(source)}><${Icon} name="edit" /></button>
         </div>
-        <p class="mono source-location" title=${source.location}>${source.location}</p>
-        <div class="source-meta">
-          ${source.last_scan ? html`
-            <a href=${link("scans", [source.last_scan.name])}>${t("sources.lastScan")} · ${t.date(source.last_scan.started_at)}</a>
-            <a href=${link("findings", [], { source: source.name, status: "open" })}>${t("sources.findings", { n: t.number(source.last_scan.findings) })}</a>`
-          : html`<span class="muted">${t("sources.lastScan")} · ${t("common.never")}</span>`}
+        <div class="row-side">
+          <${Button} small onClick=${() => test(source)}>${t("common.test")}</${Button}>
+          <${Button} small onClick=${() => scan(source)}>${t("sources.scanNow")}</${Button}>
         </div>
-        <div class="source-actions">
-          <${Button} kind="primary" icon="play" onClick=${() => scan(source)}>${t("sources.scanNow")}</${Button}>
-          <${Button} kind="ghost" icon="check" onClick=${() => test(source)}>${t("common.test")}</${Button}>
-        </div>
-      </article>`)}
-    </div>`}
+      </div>`)}
+    </div>
 
-    <${QuickScan} />
-
-    ${editing ? html`<${SourceDrawer} source=${editing.id ? editing : null} onClose=${close}
-      onSaved=${(saved, andScan) => { close(); load(); toast(t("sources.saved"), "success"); if (andScan) scan(saved); }}
-      onDeleted=${() => { close(); load(); toast(t("sources.deleted"), "success"); }} />` : null}`;
+    <${QuickScan} />`;
 }
 
 function QuickScan() {
@@ -130,43 +119,69 @@ function QuickScan() {
       setBusy(false);
     }
   };
-  return html`<${Card} title=${t("sources.quick")}>
-    <p class="muted card-intro">${t("sources.quickText")}</p>
-    <form class="inline-form" onSubmit=${run}>
+  return html`<div class="box">
+    <div class="box-header"><h2 class="box-title">${t("sources.quick")}</h2>
+      <span class="muted">${t("sources.quickText")}</span></div>
+    <form class="box-body form-actions" onSubmit=${run}>
       <select aria-label=${t("sources.type")} value=${type} onChange=${(e) => setType(e.target.value)}>
         ${QUICK_TYPES.map(([id]) => html`<option value=${id}>${t("type." + id)}</option>`)}
       </select>
-      <input type="text" required aria-label=${t("sources.location")} placeholder=${t(`type.${type}.placeholder`)}
-        value=${location} onInput=${(e) => setLocation(e.target.value)} />
+      <input type="text" class="mono" required aria-label=${t("sources.location")} placeholder=${t(`type.${type}.placeholder`)}
+        value=${location} onInput=${(e) => setLocation(e.target.value)} size="40" />
       ${type === "smb" ? html`
         <input type="text" aria-label=${t("sources.username")} placeholder=${t("sources.username")}
           value=${username} onInput=${(e) => setUsername(e.target.value)} autocomplete="off" />
         <input type="password" aria-label=${t("sources.password")} placeholder=${t("sources.password")}
           value=${password} onInput=${(e) => setPassword(e.target.value)} autocomplete="new-password" />` : null}
-      <${Button} kind="primary" icon="play" type="submit" busy=${busy}>${t("sources.scan")}</${Button}>
+      <${Button} type="submit" busy=${busy}>${t("sources.scan")}</${Button}>
     </form>
-  </${Card}>`;
+  </div>`;
 }
 
-function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
-  const { t, toast } = useApp();
-  const [type, setType] = useState(source?.type || "folder");
-  const [name, setName] = useState(source?.name || "");
-  const [location, setLocation] = useState(source?.location || "");
-  const [username, setUsername] = useState(source?.username || "");
+// a source on its own page: new, or one to change or delete
+function SourceForm({ id }) {
+  const { t, toast, navigate, watchJob, bump } = useApp();
+  const creating = id === "new";
+  const [source, setSource] = useState(creating ? {} : null);
+  const [error, setError] = useState(null);
+  const [type, setType] = useState("folder");
+  const [name, setName] = useState("");
+  const [location, setLocation] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [scope, setScope] = useState(source?.scope || "");
-  const [tenant, setTenant] = useState(source?.tenant || "");
+  const [scope, setScope] = useState("");
+  const [tenant, setTenant] = useState("");
   const [check, setCheck] = useState(null);
   const [busy, setBusy] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (creating) return;
+    api("sources").then((list) => {
+      const found = list.find((s) => s.id === id);
+      if (!found) { setError(new Error(t("sources.gone"))); return; }
+      setSource(found);
+      setType(found.type);
+      setName(found.name);
+      setLocation(found.location);
+      setUsername(found.username || "");
+      setScope(found.scope || "");
+      setTenant(found.tenant || "");
+    }).catch(setError);
+  }, [id]);
   useEffect(() => setCheck(null), [type, location, username, password, scope, tenant]);
 
+  const back = html`<a class="back" href=${link("sources")}><${Icon} name="back" /> ${t("nav.sources")}</a>`;
+  if (error) return html`${back}<${ErrorNote} error=${error} />`;
+  if (!source) return html`<${Loading} />`;
+
+  const login = LOGIN[type];
+  const ready = name.trim() && location.trim();
   const runCheck = async () => {
     setBusy("check");
     try {
       setCheck(await post("sources/check", {
-        type, location, username: needsLogin ? username : "", password, tenant, id: source?.id,
+        type, location, username: login ? username : "", password, tenant, id: source.id,
       }));
     } catch (failure) {
       setCheck({ ok: false, reason: "", detail: failure.message });
@@ -179,13 +194,16 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
     try {
       const body = {
         name, type, location,
-        username: needsLogin ? username : "",
-        password: needsLogin ? password : "",
+        username: login ? username : "",
+        password: login ? password : "",
         scope: login?.scope ? scope : "",
         tenant: login?.tenant ? tenant : "",
       };
-      const saved = source ? await post(`sources/${source.id}`, body) : await post("sources", body);
-      onSaved(saved, andScan);
+      const saved = creating ? await post("sources", body) : await post(`sources/${source.id}`, body);
+      toast(t("sources.saved"), "success");
+      if (andScan) await post(`sources/${saved.id}/scan`).then(watchJob);
+      bump();
+      navigate(link("sources"));
     } catch (failure) {
       toast(t("common.error", { message: failure.message }), "danger");
     } finally {
@@ -196,35 +214,31 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
     if (!confirmDelete) { setConfirmDelete(true); return; }
     try {
       await post(`sources/${source.id}/delete`);
-      onDeleted();
+      toast(t("sources.deleted"), "success");
+      navigate(link("sources"));
     } catch (failure) {
       toast(t("common.error", { message: failure.message }), "danger");
     }
   };
-  const ready = name.trim() && location.trim();
-  const login = LOGIN[type];
-  const needsLogin = Boolean(login);
 
-  return html`<${Drawer} title=${source ? source.name : t("sources.add")} onClose=${onClose}
-    footer=${html`
-      ${source ? html`<${Button} kind=${confirmDelete ? "danger" : "ghost"} icon="trash" onClick=${remove}>
-        ${confirmDelete ? t("sources.deleteConfirm", { name: source.name }) : t("common.delete")}</${Button}>` : null}
-      <span class="spacer"></span>
-      <${Button} onClick=${onClose}>${t("common.cancel")}</${Button}>
-      <${Button} busy=${busy === "save"} disabled=${!ready} onClick=${() => save(false)}>${t("common.save")}</${Button}>
-      <${Button} kind="primary" icon="play" busy=${busy === "scan"} disabled=${!ready} onClick=${() => save(true)}>${t("sources.saveAndScan")}</${Button}>`}>
-    <${Field} label=${t("sources.type")}>
-      <div class="type-picker" role="radiogroup">
-        ${TYPES.map(([id, icon]) => html`<button type="button" key=${id} role="radio" aria-checked=${type === id}
-          class=${type === id ? "type-option active" : "type-option"} onClick=${() => setType(id)}>
-          <${Icon} name=${icon} size=${22} />
-          <span>${t("type." + id)}</span>
-        </button>`)}
+  return html`${back}
+    <div class="subhead"><h2>${creating ? t("sources.add") : source.name}</h2></div>
+    <p class="intro">${t("hint.sources")}</p>
+
+    <div class="field">
+      <span class="field-label">${t("sources.type")}</span>
+      <div role="radiogroup">
+        ${TYPES.map(([kind, icon]) => html`<label key=${kind} class="radio-row">
+          <input type="radio" name="type" value=${kind} checked=${type === kind} onChange=${() => setType(kind)} />
+          <${Icon} name=${icon} />
+          <span><span class="radio-title">${t("type." + kind)}</span>
+            <span class="radio-text">${t(`type.${kind}.help`)}</span></span>
+        </label>`)}
       </div>
-    </${Field}>
-    <${Callout} kind="info" icon="docs">
-      ${t(`type.${type}.help`)} <a href=${link("docs", ["sources"])}>${t("sources.howTo")}</a>
-    </${Callout}>
+      <p class="field-help"><a href=${link("docs", ["sources"])}>${t("sources.howTo")}</a></p>
+    </div>
+    <hr />
+
     <${Field} label=${t("sources.name")} htmlFor="source-name">
       <input id="source-name" type="text" value=${name} placeholder=${t("sources.namePlaceholder")}
         onInput=${(e) => setName(e.target.value)} />
@@ -233,7 +247,7 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
       <div class="input-row">
         <input id="source-location" type="text" class="mono" value=${location} placeholder=${t(`type.${type}.placeholder`)}
           onInput=${(e) => setLocation(e.target.value)} />
-        <${Button} icon="check" busy=${busy === "check"} disabled=${!location.trim()} onClick=${runCheck}>${t("common.test")}</${Button}>
+        <${Button} busy=${busy === "check"} disabled=${!location.trim()} onClick=${runCheck}>${t("sources.testConnection")}</${Button}>
       </div>
     </${Field}>
     ${login?.tenant ? html`<${Field} label=${t(login.tenant)} htmlFor="source-tenant" help=${t(login.tenant + "Help")}>
@@ -246,7 +260,7 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
           autocomplete="off" onInput=${(e) => setUsername(e.target.value)} />
       </${Field}>
       <${Field} label=${t(login.secret)} htmlFor="source-password"
-        help=${source?.has_password ? t("sources.passwordKept") : t(login.secretHelp)}>
+        help=${source.has_password ? t("sources.passwordKept") : t(login.secretHelp)}>
         <input id="source-password" type="password" value=${password} autocomplete="new-password"
           onInput=${(e) => setPassword(e.target.value)} />
       </${Field}>
@@ -254,9 +268,26 @@ function SourceDrawer({ source, onClose, onSaved, onDeleted }) {
         <input id="source-scope" type="text" value=${scope} placeholder=${t(login.scope + "Placeholder")}
           onInput=${(e) => setScope(e.target.value)} />
       </${Field}>` : null}` : null}
-    ${check ? check.ok
-      ? html`<${Callout} kind="success" icon="check">${reachable(t, type, check.detail)}</${Callout}>`
-      : html`<${Callout} kind="danger" icon="alert">${check.reason ? t("check." + check.reason) : ""} <span class="mono">${check.detail}</span></${Callout}>`
+    ${check ? html`<div class="flash-gap">${check.ok
+      ? html`<${Flash} kind="success" small>${reachable(t, type, check.detail)}</${Flash}>`
+      : html`<${Flash} kind="danger" small>${check.reason ? t("check." + check.reason) : ""} <span class="mono">${check.detail}</span></${Flash}>`}</div>`
     : null}
-  </${Drawer}>`;
+    <hr />
+
+    <div class="form-actions">
+      <${Button} kind="primary" busy=${busy === "scan"} disabled=${!ready} onClick=${() => save(true)}>${t("sources.saveAndScan")}</${Button}>
+      <${Button} busy=${busy === "save"} disabled=${!ready} onClick=${() => save(false)}>${t("common.save")}</${Button}>
+      <a class="btn btn-invisible" href=${link("sources")}>${t("common.cancel")}</a>
+    </div>
+
+    ${creating ? null : html`
+      <div class="subhead subhead-gap"><h3>${t("sources.dangerZone")}</h3></div>
+      <div class="box box-danger">
+        <div class="box-row static">
+          <div class="row-main"><strong>${t("sources.deleteTitle")}</strong>
+            <div class="row-meta">${t("sources.deleteText")}</div></div>
+          <${Button} kind="danger" onClick=${remove}>
+            ${confirmDelete ? t("sources.deleteConfirm", { name: source.name }) : t("sources.deleteTitle")}</${Button}>
+        </div>
+      </div>`}`;
 }
