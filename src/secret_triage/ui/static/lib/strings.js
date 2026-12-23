@@ -677,6 +677,7 @@ export const STRINGS = {
 export const RULE_NAMES = {
   en: {
     "password-assignment": "Password",
+    "password-sentence": "Password in a sentence",
     "url-credentials": "Password in a URL",
     "generic-api-key": "API key",
     "private-key": "Private key",
@@ -698,6 +699,7 @@ export const RULE_NAMES = {
   },
   fr: {
     "password-assignment": "Mot de passe",
+    "password-sentence": "Mot de passe dans une phrase",
     "url-credentials": "Mot de passe dans une URL",
     "generic-api-key": "Clé d'API",
     "private-key": "Clé privée",

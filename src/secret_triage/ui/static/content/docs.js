@@ -309,7 +309,7 @@ export const ARTICLES = [
       blocks: [
         ["ol", [
           "**Read.** Each file of the source is opened once and its text extracted: Office, PDF, Outlook, zip included. Tables come out row by row and cell by cell under their column name, so `Password: …` reads the same in a spreadsheet as in a note.",
-          "**Scan.** gitleaks runs over that text with its ~200 rules for keys and tokens, plus two of this tool: a password next to its label (`password=`, `mot de passe :`, `Password | …`), and a password inside a URL (`postgres://user:…@host`).",
+          "**Scan.** gitleaks runs over that text with its ~200 rules for keys and tokens, plus three of this tool: a password next to its label (`password=`, `mot de passe :`, `Password | …`), a password said in a sentence (`the password is …`, `le mot de passe provisoire est …`), and a password inside a URL (`postgres://user:…@host`).",
           "**Prefilter.** Values that can't be a credential are set aside, from the value alone: templates, placeholder words, too few distinct characters.",
           "**Triage.** A model reads each remaining finding with the 100 characters around it and answers in a fixed format: verdict, confidence, reason. An answer that doesn't fit is kept as unusable, never guessed.",
           "**Review.** You decide; your decisions follow the finding from one scan to the next.",
@@ -322,7 +322,7 @@ export const ARTICLES = [
       blocks: [
         ["ol", [
           "**Lire.** Chaque fichier de la source est ouvert une fois et son texte extrait : Office, PDF, Outlook, zip compris. Les tableaux sortent ligne par ligne et cellule par cellule sous le nom de leur colonne : `Mot de passe : …` se lit pareil dans un tableur que dans une note.",
-          "**Scanner.** gitleaks passe sur ce texte avec ses quelque 200 règles de clés et de jetons, plus deux de cet outil : un mot de passe à côté de son libellé (`password=`, `mot de passe :`, `Password | …`), et un mot de passe dans une URL (`postgres://user:…@hote`).",
+          "**Scanner.** gitleaks passe sur ce texte avec ses quelque 200 règles de clés et de jetons, plus trois de cet outil : un mot de passe à côté de son libellé (`password=`, `mot de passe :`, `Password | …`), un mot de passe donné dans une phrase (`le mot de passe provisoire est …`, `the password is …`), et un mot de passe dans une URL (`postgres://user:…@hote`).",
           "**Préfiltrer.** Les valeurs qui ne peuvent pas être un identifiant sont écartées, sur la valeur seule : modèles de configuration, mots d'exemple, trop peu de caractères différents.",
           "**Trier.** Un modèle lit chaque trouvaille restante avec les 100 caractères autour d'elle et répond dans un format fixe : verdict, confiance, raison. Une réponse hors format est gardée comme inexploitable, jamais devinée.",
           "**Relire.** Vous décidez ; vos décisions suivent la trouvaille d'un scan à l'autre.",

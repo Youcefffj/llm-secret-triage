@@ -167,10 +167,13 @@ A table (Word, Excel, OpenDocument, CSV) comes out row by row, then each row
 again cell by cell under its column name: a password in a column headed
 *Mot de passe* reads `Mot de passe: …`, like one written by hand.
 
-gitleaks runs over that text with its own rules plus two: a password next to its
-label (`password=`, `pwd:`, `mot de passe :`, `MDP wifi:`, `Password | …` in a
-table) and a password inside a URL (`postgres://user:…@host`). Its defaults look
-for high-entropy keys and miss both. The prefilter then sets aside what cannot
+gitleaks runs over that text with its own rules plus three: a password next to
+its label (`password=`, `pwd:`, `mot de passe :`, `Mot de passe du réseau invité :`,
+`Password | …` in a table, Word's `« … »` and `“…”` quotes left out), a password
+said in a sentence (`le mot de passe provisoire est …`, `the NAS password is …`,
+when the value holds a digit or a symbol) and a password inside a URL
+(`postgres://user:…@host`). Its defaults look for high-entropy keys and miss all
+three. The prefilter then sets aside what cannot
 be a secret, `changeme` here. Each finding keeps the 100 characters before and
 after the value; in a document, its line number is the one in the extracted
 text.

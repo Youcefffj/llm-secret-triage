@@ -107,6 +107,39 @@ def test_gitleaks_finds_the_passwords_people_write_down():
           "Pa55w0rd"}
 
 
+# French words between the label and its value, Word's quotes, an arrow for a colon
+@needs_gitleaks
+def test_a_label_with_words_quotes_or_an_arrow_is_found():
+    assert found(
+        "le mot de passe Wi-Fi invité est : Bienvenue-7781\nMot de passe générique : Rentree2024\n",
+        "Mot de passe : « Marseille13 »\nPassword: “Welcome3!”\n",
+        "Mot de passe -> Soleil2024\nPassword → Hiver-2025\nMDP – Lyon69007\n",
+        "Code d'accès : 4826-Alpha\npw: Welcome6!\nMDP srv.local : Nantes44\n",
+    ) == {"Bienvenue-7781", "Rentree2024", "Marseille13", "Welcome3!", "Soleil2024", "Hiver-2025",
+          "Lyon69007", "4826-Alpha", "Welcome6!", "Nantes44"}
+
+
+@needs_gitleaks
+def test_a_password_said_in_a_sentence_is_found():
+    assert found(
+        "Ton mot de passe provisoire est Bienvenue2024 et il faudra le changer.\n",
+        "the admin password for the NAS is Nas-Admin-77\nLe mdp reste Paris2022 jusqu'à lundi\n",
+    ) == {"Bienvenue2024", "Nas-Admin-77", "Paris2022"}
+
+
+# a sentence about passwords, not giving one; a label whose sentence ended before the
+# colon; "passé", which starts like pass; a comparison
+@needs_gitleaks
+def test_sentences_about_passwords_are_left_alone():
+    assert found(
+        "Le mot de passe est changé tous les mois.\nthe password is stored in the vault\n",
+        "password is 12 characters long\nle mot de passe est valable 90 jours\n",
+        "Donnez un compte et son mot de passe. Rien n'est monté : chaque fichier est lu.\n",
+        "je suis passé de l’analyse à la conception : comprendre les attaques\n",
+        "if ((id==id1) & (mdp==mdp1)) {\n",
+    ) == set()
+
+
 # what a table looks like once extracted: the label and the value in two cells
 @needs_gitleaks
 def test_a_password_in_the_next_cell_is_found():

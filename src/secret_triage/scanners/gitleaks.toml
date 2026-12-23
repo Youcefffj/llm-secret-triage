@@ -1,21 +1,41 @@
 # gitleaks' own rules look for high-entropy keys. On a file share the usual leak
-# is a human password written next to its label, or inside a URL, which they
-# miss: this file adds a rule for each on top of the defaults.
+# is a human password written next to its label, said in a sentence, or put
+# inside a URL, which they miss: this file adds a rule for each on top of the defaults.
+#
+# Go's regexes are used here: \w is ASCII only, hence \p{L} wherever French
+# words go ("mot de passe du réseau invité : ..."), and no lookahead. Between the
+# label and the value, a dot only inside a word (srv.local): a sentence that ends
+# there is not the label's ("son mot de passe. Rien n'est monté : chaque...").
 title = "secret-triage"
 
 [extend]
 useDefault = true
 
-# the label (password, pwd, mdp, mot de passe...), up to 20 chars of filler for
-# "MDP wifi :" or "Password for admin:", then = : => | or a tab, then the value.
+# the label (password, pwd, mdp, mot de passe, passwort, contraseña...), up to 30
+# chars of words for "MDP wifi :" or "Mot de passe du réseau invité :", then
+# = : => -> → – | or a tab, then the value, its quotes left out (Word puts « » and “ ”).
 # | and tab are table cells: "Password | Welcome1!" once the table is text.
-# pwd, mdp and pass need a boundary in front, so bypass and cmdpath don't count
+# pwd, mdp, pw and pass must be words of their own: not in bypass or cmdpath, nor in
+# "passé" (Go's \b is ASCII only and would see a boundary before the é).
+# The value never starts with =, so mdp==mdp1 is a comparison, not a password
 [[rules]]
 id = "password-assignment"
 description = "Password written next to its label"
-regex = '''(?i)(?:passw(?:or)?d|passwort|mot.?de.?passe|(?:\b|_)(?:pwd|mdp|pass)\b)[\w .-]{0,20}?["']?\s*(?:=>|[:=|]|\t)\s*["']?([^\s"'`;,<>]{4,})'''
+regex = '''(?i)(?:(?:passw(?:or)?d|passwort|passphrase|passcode|mot.?de.?passe|contrase[ñn]a|senha|wachtwoord|code.?d.?acc[eè]s)(?:[\p{L}\p{N}_ '’-]|\.[\p{L}\p{N}]){0,30}?|(?:^|[^\p{L}\p{N}])(?:pwd|mdp|pass|pw)(?:[ _.'’-](?:[\p{L}\p{N}_ '’-]|\.[\p{L}\p{N}]){0,30}?)?)["']?\s*(?:=>|->|→|[:=|–—]|\t)\s*["'`«“‘„]?\s*([^\s"'`;,<>«»“”‘’„=][^\s"'`;,<>«»“”‘’„]{3,})'''
 secretGroup = 1
-keywords = ["pass", "pwd", "mdp"]
+keywords = ["pass", "pwd", "mdp", "pw", "contrase", "senha", "wachtwoord", "code"]
+
+# a password said in a sentence: "le mot de passe provisoire est Bienvenue2024",
+# "the NAS password is Nas-Admin-77". A sentence has more ways to go wrong than a
+# label ("the password is stored in the vault"), so the value must hold a digit or
+# a symbol and at least 4 other characters on one side of it: "12" or "100%" in
+# "password is 12 characters" don't count.
+[[rules]]
+id = "password-sentence"
+description = "Password given in a sentence"
+regex = '''(?i)(?:(?:passw(?:or)?d|passwort|passphrase|mot.?de.?passe|contrase[ñn]a|senha|wachtwoord)(?:[\p{L}\p{N}_ '’-]|\.[\p{L}\p{N}]){0,40}?|(?:^|[^\p{L}\p{N}])(?:pwd|mdp|pw)(?:[ _.'’-](?:[\p{L}\p{N}_ '’-]|\.[\p{L}\p{N}]){0,40}?)?)\s(?:est|était|sera|reste|devient|is|was|will be|ist|es|é)(?:\s+(?:désormais|maintenant|now))?\s*[:=]?\s*["'`«“‘„]?\s*((?:[^\s"'`;,<>«»“”‘’„]{4,}[\p{N}!#$%&*+=?@^_~-][^\s"'`;,<>«»“”‘’„]*|[^\s"'`;,<>«»“”‘’„]*[\p{N}!#$%&*+=?@^_~-][^\s"'`;,<>«»“”‘’„]{4,}))'''
+secretGroup = 1
+keywords = ["pass", "pwd", "mdp", "pw", "contrase", "senha", "wachtwoord"]
 
 # scheme://user:password@host, as in postgres://admin:...@db or https://svc:...@intranet.
 # no length floor: a one-letter value is the prefilter's to drop, not the rule's
