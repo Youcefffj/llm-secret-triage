@@ -18,6 +18,7 @@ import tarfile
 import urllib.error
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -205,10 +206,14 @@ def local_servers(also: str | None = None) -> list[LocalServer]:
     candidates = list(KNOWN_SERVERS)
     if also and also.rstrip("/") not in (url for _, url in KNOWN_SERVERS):
         candidates.append(("custom", also.rstrip("/")))
-    found = []
-    for name, base_url in candidates:
+
+    def probe(candidate: tuple[str, str]) -> LocalServer:
+        name, base_url = candidate
         try:
-            found.append(LocalServer(name, base_url, served_models(base_url), ""))
+            return LocalServer(name, base_url, served_models(base_url), "")
         except OSError as error:
-            found.append(LocalServer(name, base_url, [], str(getattr(error, "reason", error))))
-    return found
+            return LocalServer(name, base_url, [], str(getattr(error, "reason", error)))
+
+    # all at once: on Windows a refused connection takes seconds, one after the other they add up
+    with ThreadPoolExecutor(len(candidates)) as pool:
+        return list(pool.map(probe, candidates))
