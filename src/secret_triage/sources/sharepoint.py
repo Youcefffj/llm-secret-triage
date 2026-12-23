@@ -42,7 +42,8 @@ class _Graph:
             raise web.WebError("auth", "a tenant, an application ID and its secret are all needed")
         self.tenant, self.client_id, self.secret = tenant.strip(), client_id.strip(), secret
         self.api = web.Api(GRAPH, "", "", missing="not-sharepoint")
-        self.issued = 0.0
+        # None, not 0: the monotonic clock starts at boot, so 0 looks recent on a fresh machine
+        self.issued: float | None = None
 
     def get(self, path: str, params: dict | None = None) -> dict:
         self.renew()
@@ -50,7 +51,7 @@ class _Graph:
 
     def renew(self) -> None:
         """A fresh token, unless the one in hand is still young."""
-        if time.monotonic() - self.issued < _REFRESH:
+        if self.issued is not None and time.monotonic() - self.issued < _REFRESH:
             return
         form = urllib.parse.urlencode({
             "grant_type": "client_credentials",

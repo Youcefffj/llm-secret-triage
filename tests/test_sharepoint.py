@@ -90,6 +90,13 @@ def test_the_application_logs_in_and_finds_the_site(graph):
     assert sharepoint.check("https://intranet.corp/x", "t", "a", "s").reason == "not-sharepoint"
 
 
+def test_a_machine_just_started_still_asks_for_a_token(graph, monkeypatch):
+    # the monotonic clock counts from boot: a few seconds in, the first token is still fetched
+    monkeypatch.setattr(sharepoint.time, "monotonic", lambda: 5.0)
+    assert sharepoint.check(SITE, "corp.onmicrosoft.com", "app-id", "s3cret").ok
+    assert graph["tokens"] == 1
+
+
 def test_every_file_of_every_library_is_read_and_a_locked_folder_listed(graph, fake_gitleaks):
     scan = pipeline.run(sharepoint.walk(SITE, "corp.onmicrosoft.com", "app-id", "s3cret"))
 
