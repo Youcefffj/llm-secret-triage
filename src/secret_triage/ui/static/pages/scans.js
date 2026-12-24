@@ -47,7 +47,7 @@ function ScanList() {
 }
 
 function ScanDetail({ name, route }) {
-  const { t, version, toast, watchJob, navigate } = useApp();
+  const { t, version, toast, watchJob, navigate, modelChosen } = useApp();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [reasonFilter, setReasonFilter] = useState("");
@@ -72,7 +72,7 @@ function ScanDetail({ name, route }) {
 
   return html`${back}
     <${PageHead} title=${scan.source_name || scan.location || scan.name} meta=${scan.location}>
-      <${Button} onClick=${ask}>${t("scans.ask")}</${Button}>
+      ${modelChosen ? html`<${Button} onClick=${ask}>${t("scans.ask")}</${Button}>` : null}
     </${PageHead}>
     ${!data.latest ? html`<${Flash}>${t("scans.older")}</${Flash}>` : null}
 
@@ -127,12 +127,12 @@ function ScanDetail({ name, route }) {
         <div><span class="summary-label">${t("models.model")}</span><span class="summary-value">${run.run.model}</span>
           <span class="cell-sub">${run.run.provider} · prompt ${run.run.prompt_version}</span></div>
         <div><span class="summary-label">${t("scans.date")}</span><span class="summary-value">${t.date(run.run.started_at)}</span></div>
-        <div><span class="summary-label">${t("models.sees")}</span><span class="summary-value">${run.run.masked ? t("models.seesMasked") : t("models.seesRaw")}</span></div>
+        <div><span class="summary-label">${t("models.exposure")}</span><span class="summary-value">${t("models.exposure." + run.run.exposure)}</span></div>
         <div><span class="summary-label">${t("scans.duration")}</span><span class="summary-value">${t.duration(run.timing.wall_seconds)}</span>
           <span class="cell-sub">${t("scans.latency", { p50: run.timing.latency_p50.toFixed(1), p95: run.timing.latency_p95.toFixed(1) })}</span></div>
         <div><span class="summary-label">Tokens</span><span class="summary-value">${t.number(run.timing.tokens_in + run.timing.tokens_out)}</span>
           <span class="cell-sub">${t("scans.tokens", { in: t.number(run.timing.tokens_in), out: t.number(run.timing.tokens_out) })}</span></div>
       </div>` : html`<${Blankslate} icon="models" title=${t("scans.noRun")}
-          actions=${html`<${Button} kind="primary" onClick=${ask}>${t("scans.ask")}</${Button}>`} />`}
+          actions=${modelChosen ? html`<${Button} kind="primary" onClick=${ask}>${t("scans.ask")}</${Button}>` : null} />`}
       </div>` : null}`;
 }

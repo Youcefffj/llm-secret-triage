@@ -8,7 +8,7 @@ import { StatusBar } from "../components/charts.js";
 const STATUS_ORDER = ["confirmed", "new", "accepted", "fixed", "false_positive"];
 
 export function Dashboard() {
-  const { t, version, navigate, toast, watchJob } = useApp();
+  const { t, version, navigate, toast, watchJob, modelChosen } = useApp();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const load = () => {
@@ -40,10 +40,10 @@ export function Dashboard() {
 
   return html`
     ${count.new ? html`<${Flash} actions=${html`
-        ${notAsked ? html`<${Button} onClick=${() => run("triage", {})}>${t("findings.askModel")}</${Button}>` : null}
+        ${notAsked && modelChosen ? html`<${Button} onClick=${() => run("triage", {})}>${t("findings.askModel")}</${Button}>` : null}
         <${Button} kind="primary" onClick=${() => goFindings({ status: "new" })}>${t("home.review")}</${Button}>`}>
       <p><strong>${t("home.nextReview", { n: t.number(count.new) })}</strong></p>
-      ${notAsked ? html`<p class="muted">${t("home.nextModel", { n: t.number(notAsked) })}</p>` : null}
+      ${notAsked && modelChosen ? html`<p class="muted">${t("home.nextModel", { n: t.number(notAsked) })}</p>` : null}
     </${Flash}>` : null}
     ${count.confirmed ? html`<${Flash} kind="warn"
       actions=${html`<${Button} onClick=${() => goFindings({ status: "confirmed" })}>${t("home.see")}</${Button}>`}>

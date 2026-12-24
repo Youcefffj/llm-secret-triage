@@ -9,6 +9,7 @@ import { Sources } from "./pages/sources.js";
 import { Scans } from "./pages/scans.js";
 import { Docs } from "./pages/docs.js";
 import { Settings } from "./pages/settings.js";
+import { Setup } from "./pages/setup.js";
 
 const PAGES = {
   dashboard: Dashboard,
@@ -17,6 +18,7 @@ const PAGES = {
   scans: Scans,
   settings: Settings,
   docs: Docs,
+  setup: Setup,
 };
 // the models live in Settings now: an old address still lands somewhere sensible
 const ALIASES = { models: "settings" };
@@ -114,8 +116,23 @@ function App() {
     api("overview").then((o) => setOpen(o.by_status.new + o.by_status.confirmed)).catch(() => {});
   }, [version]);
 
+  // the model chosen: none set up yet, the first launch opens on the setup
+  // once per opening: "Later" leaves it for this time
+  const [settings, setSettings] = useState(null);
+  const setupShown = useRef(false);
+  useEffect(() => {
+    api("settings").then((loaded) => {
+      setSettings(loaded);
+      if (!loaded.configured && !setupShown.current) location.hash = link("setup");
+      setupShown.current = true;
+    }).catch(() => {});
+  }, [version]);
+  const modelChosen = Boolean(settings) && settings.provider !== "none";
+
   const navigate = useCallback((hash) => { location.hash = hash; }, []);
-  const context = { t, lang, setLang, theme, setTheme, version, bump, job, watchJob, toast, navigate };
+  const context = {
+    t, lang, setLang, theme, setTheme, version, bump, job, watchJob, toast, navigate, modelChosen,
+  };
   const Page = PAGES[route.page];
 
   return html`<${AppContext.Provider} value=${context}>

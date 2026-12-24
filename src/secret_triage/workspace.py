@@ -223,6 +223,7 @@ class Triage:
     """A triage about to run: what it reads, what goes to the model, where answers go."""
 
     run: Path
+    exposure: str                   # what the model is shown of each finding
     everything: list[Candidate]     # the whole file
     candidates: list[Candidate]     # the first `limit` of it
     to_send: list[Candidate]        # those the prefilter keeps, or all of them
@@ -232,11 +233,14 @@ def start_triage(
     source: Path,
     provider: triage.Provider,
     *,
+    exposure: str,
     include_dropped: bool = False,
     limit: int | None = None,
     concurrency: int = 1,
 ) -> Triage:
     """Pick what goes to the model and write the run's settings. Nothing is sent yet."""
+    if exposure not in prompts.EXPOSURES:
+        raise ValueError(f"no exposure called {exposure!r}: {', '.join(prompts.EXPOSURES)}")
     everything = list(read_jsonl(source))
     candidates = everything[:limit]
     # the prefilter decides here: triage itself never knows it exists
@@ -255,13 +259,13 @@ def start_triage(
             prompt_version=prompt.version,
             source=str(source.resolve()),
             source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
-            masked=provider.masked,
+            exposure=exposure,
             include_dropped=include_dropped,
             limit=limit,
             concurrency=concurrency,
         ),
     )
-    return Triage(run, everything, candidates, to_send)
+    return Triage(run, exposure, everything, candidates, to_send)
 
 
 def run_triage(
@@ -278,7 +282,12 @@ def run_triage(
         on_verdict(verdict)
 
     triage.run(
-        started.to_send, provider, prompts.CURRENT, concurrency=concurrency, on_verdict=save
+        started.to_send,
+        provider,
+        prompts.CURRENT,
+        exposure=started.exposure,
+        concurrency=concurrency,
+        on_verdict=save,
     )
 
 

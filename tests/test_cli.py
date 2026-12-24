@@ -110,11 +110,11 @@ def test_triage_writes_a_run_and_scores_it_against_the_scanner_alone(
 
     assert len(received) == 3  # CHANGEME never left the prefilter
     run, verdicts = read_run(Path(captured.out.strip()))
-    assert (run.provider, run.model, run.prompt_version, run.masked) == (
+    assert (run.provider, run.model, run.prompt_version, run.exposure) == (
         "local",
         "google/gemma-4-12b-qat",
-        "v1",
-        False,
+        "v2",
+        "clear",
     )
     assert len(verdicts) == 3
     assert "4 candidates, 3 sent to google/gemma-4-12b-qat" in captured.err

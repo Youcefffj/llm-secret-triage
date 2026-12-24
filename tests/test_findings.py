@@ -87,8 +87,8 @@ def test_the_overview_counts_what_the_dashboard_draws(tmp_path, fake_gitleaks, m
     def ask(system, user):
         return triage.Reply(json.dumps({"verdict": "secret", "confidence": 1, "reason": "r"}))
 
-    model = triage.Provider("local", "m", masked=False, ask=ask)
-    workspace.run_triage(workspace.start_triage(path, model), model)
+    model = triage.Provider("local", "m", hosted=False, ask=ask)
+    workspace.run_triage(workspace.start_triage(path, model, exposure="clear"), model)
 
     summary = findings.overview(findings.current())
     assert summary.by_status["confirmed"] == 1

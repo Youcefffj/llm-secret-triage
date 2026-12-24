@@ -5,9 +5,18 @@ version, so every run stays tied to the exact words the model was given. A test
 pins the text of each version.
 """
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
-from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate
+from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, hide
+
+# what the model is shown of a finding, chosen with the model:
+# clear: the value and the text around it as they are. For a model on this machine
+# value: the value masked, the text around it as it is (what v1 runs saw when masked)
+# all: the value, the file's other values, e-mails and anything shaped like a
+#      password masked, in the text around it too
+CLEAR, VALUE, ALL = "clear", "value", "all"
+EXPOSURES = (CLEAR, VALUE, ALL)
 
 
 @dataclass(frozen=True)
@@ -66,15 +75,38 @@ Text around it, the value included:
 >>>""",
 )
 
-VERSIONS = {V1.version: V1}
-CURRENT = V1
+# v2: the same, but for what a model may now find masked, the text around the value too
+_V1_MASKED = """The value may be masked: same length, first and last characters kept, the rest \
+replaced by *. Judge it from its shape and from the text around it."""
+_V2_MASKED = """The value may be masked: replaced by * at the same length, its first and last \
+characters sometimes kept. In the text around it, other values, e-mail addresses and \
+anything shaped like a password may be masked the same way. The * are this tool's mask \
+over a real value, never a placeholder written in the file: judge what the masked value \
+is from its length, from the name or label it is given, and from the words that are left."""
+assert _V1_MASKED in V1.system
+V2 = replace(V1, version="v2", system=V1.system.replace(_V1_MASKED, _V2_MASKED))
+
+VERSIONS = {V1.version: V1, V2.version: V2}
+CURRENT = V2
 
 
-def render(prompt: Prompt, candidate: Candidate, *, masked: bool) -> str:
-    """The user message for `candidate`. Masked, the raw value appears nowhere in it."""
+def render(
+    prompt: Prompt, candidate: Candidate, *, exposure: str, others: Sequence[str] = ()
+) -> str:
+    """The user message for `candidate`, showing what `exposure` allows.
+
+    `others` are the values found elsewhere in the same file: with ALL they are
+    masked in the context too. Masked, the raw value appears nowhere in the message.
+    """
+    if exposure == CLEAR:
+        value, context = candidate.match, candidate.context
+    elif exposure == VALUE:
+        value, context = candidate.match_masked, candidate.context_masked
+    elif exposure == ALL:
+        value = "*" * len(candidate.match)
+        context = hide(candidate.context, [candidate.match, *others])
+    else:
+        raise ValueError(f"no exposure called {exposure!r}: {', '.join(EXPOSURES)}")
     return prompt.user.format(
-        path=candidate.path,
-        rule=candidate.rule,
-        value=candidate.match_masked if masked else candidate.match,
-        context=candidate.context_masked if masked else candidate.context,
+        path=candidate.path, rule=candidate.rule, value=value, context=context
     )

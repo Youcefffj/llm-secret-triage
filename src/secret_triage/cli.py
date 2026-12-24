@@ -2,6 +2,7 @@
 
 import argparse
 import collections
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,8 +15,10 @@ from . import (
     metrics,
     prefilter,
     prompts,
+    registry,
     synthetic,
     triage,
+    vault,
     workspace,
 )
 from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, Verdict, read_jsonl, write_jsonl
@@ -85,6 +88,38 @@ def _review(args: argparse.Namespace) -> int:
     return 0
 
 
+_SHOWN = {
+    prompts.CLEAR: "values shown as they are",
+    prompts.VALUE: "values masked",
+    prompts.ALL: "values, and anything shaped like one, masked",
+}
+
+
+def _chosen_model(args: argparse.Namespace) -> tuple[triage.Provider, str]:
+    """The model asked and what it's shown: the options given, else what the app was set up with."""
+    if args.provider is None:
+        chosen = registry.settings()
+        if chosen.provider == registry.NO_MODEL:
+            raise ValueError("no model is set up: pass --provider, or pick one in the application")
+        name, model = chosen.provider, args.model or chosen.model or None
+        base_url = args.base_url or chosen.base_url or triage.default_base_url(name)
+        exposure = args.exposure or registry.exposure(chosen)
+    else:
+        name, model = args.provider, args.model
+        base_url = args.base_url or triage.default_base_url(name)
+        exposure = args.exposure or triage.default_exposure(name)
+    if args.api_key_env:
+        key = os.environ.get(args.api_key_env)
+        if not key:
+            raise ValueError(f"{args.api_key_env} is empty or not set")
+    else:
+        try:
+            key = registry.api_key(name, base_url)
+        except vault.VaultError as error:
+            raise ValueError(str(error)) from error
+    return triage.provider(name, model, base_url, key), exposure
+
+
 # runs when you type: secret-triage triage data/scans/share-20261013-142501.jsonl
 def _triage(args: argparse.Namespace) -> int:
     if not args.file.is_file():
@@ -93,18 +128,19 @@ def _triage(args: argparse.Namespace) -> int:
         raise ValueError(f"--limit must be at least 1, got {args.limit}")
     if args.concurrency < 1:
         raise ValueError(f"--concurrency must be at least 1, got {args.concurrency}")
-    provider = triage.provider(args.provider, args.model, args.base_url)
+    provider, exposure = _chosen_model(args)
     started = workspace.start_triage(
         args.file,
         provider,
+        exposure=exposure,
         include_dropped=args.include_dropped,
         limit=args.limit,
         concurrency=args.concurrency,
     )
-    shown = "masked values" if provider.masked else "raw values, they stay on this machine"
+    where = "leaves this machine" if provider.hosted else "stays on this machine"
     print(
         f"{len(started.candidates)} candidates, {len(started.to_send)} sent to {provider.model} "
-        f"({provider.name}, prompt {prompts.CURRENT.version}, {shown})",
+        f"({provider.name}, prompt {prompts.CURRENT.version}, {_SHOWN[exposure]}, {where})",
         file=sys.stderr,
     )
     verdicts: list[Verdict] = []
@@ -355,10 +391,11 @@ def main(argv: list[str] | None = None) -> int:
     triage_command.add_argument("file", type=Path, help="a scan file, or a labelled corpus")
     triage_command.add_argument(
         "--provider",
-        choices=list(config.DEFAULT_MODELS),
-        default="local",
-        help="local: a model server on this machine, it sees the raw values. claude-code, "
-        "codex: that subscription's CLI, it sees masked values only (default: local)",
+        choices=list(triage.PROVIDERS),
+        help="local: a model server on this machine. openai-compatible: any API speaking the "
+        "OpenAI chat API (OpenAI, Mistral, Gemini, OpenRouter, a company gateway...). "
+        "anthropic: Anthropic's API. claude-code, codex: that subscription's CLI "
+        "(default: the model chosen in the application)",
     )
     triage_command.add_argument(
         "--model",
@@ -370,8 +407,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     triage_command.add_argument(
         "--base-url",
-        default=config.LOCAL_BASE_URL,
-        help=f"OpenAI-compatible endpoint of --provider local (default: {config.LOCAL_BASE_URL})",
+        help=f"where the API or the local server answers (default: {config.LOCAL_BASE_URL} "
+        f"for local, {config.ANTHROPIC_BASE_URL} for anthropic)",
+    )
+    triage_command.add_argument(
+        "--api-key-env",
+        metavar="NAME",
+        help="the environment variable holding the API key (default: the key saved in the "
+        "application, from the system keychain)",
+    )
+    triage_command.add_argument(
+        "--exposure",
+        choices=list(prompts.EXPOSURES),
+        help="what the model is shown. clear: the value and the text around it as they are. "
+        "value: the value masked. all: the value, the file's other values, e-mails and "
+        "anything shaped like a password masked (default: clear for local, all for the others)",
     )
     triage_command.add_argument(
         "--limit", type=int, help="only the first N candidates: a smoke run before the real one"

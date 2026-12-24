@@ -1,7 +1,8 @@
 """What a team has set up: the sources it scans, and the model it asks. A JSON file each.
 
 A source is a place to scan, saved once under a name: a folder, a Windows share,
-an archive. Its credentials, for the sources that need some, never go in here.
+an archive. Its credentials, for the sources that need some, never go in here;
+nor does an API key the model is asked with: both are in the keychain.
 """
 
 import contextlib
@@ -14,7 +15,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import config, vault
+from . import config, prompts, triage, vault
 from .sources import bitbucket, confluence, sharepoint, smb
 from .sources import git as git_source
 
@@ -52,13 +53,17 @@ class Check:
     detail: str         # ok: what was found, a number the page words. else the path or error
 
 
+NO_MODEL = "none"  # no model asked: findings are sorted by hand
+
+
 @dataclass(frozen=True)
 class Settings:
-    """The model asked when a triage starts from the UI. Language and theme are the browser's."""
+    """The model asked when a triage starts. Language and theme are the browser's."""
 
-    provider: str = "local"
+    provider: str = "local"         # one of triage.PROVIDERS, or NO_MODEL
     model: str = config.DEFAULT_MODELS["local"] or ""
     base_url: str = config.LOCAL_BASE_URL
+    exposure: str = ""              # what the model is shown (prompts.EXPOSURES). "": default
 
 
 def _file(name: str) -> Path:
@@ -231,8 +236,49 @@ def save_settings(**changes) -> Settings:
     unknown = set(changes) - known
     if unknown:
         raise ValueError(f"unknown settings: {', '.join(sorted(unknown))}")
-    if changes.get("provider", "local") not in config.DEFAULT_MODELS:
-        raise ValueError(f"unknown provider {changes['provider']!r}")
+    provider = changes.get("provider", "local")
+    if provider not in (*triage.PROVIDERS, NO_MODEL):
+        raise ValueError(f"unknown provider {provider!r}")
+    if changes.get("exposure", "") not in ("", *prompts.EXPOSURES):
+        raise ValueError(f"unknown exposure {changes['exposure']!r}")
     updated = replace(settings(), **{key: str(value) for key, value in changes.items()})
     _write("settings.json", asdict(updated))
     return updated
+
+
+def configured() -> bool:
+    """Whether a model was ever chosen: if not, the application opens on its setup."""
+    return _file("settings.json").is_file()
+
+
+def exposure(chosen: Settings) -> str:
+    """What the chosen model is shown: what was picked, or that provider's default. "": no model."""
+    if chosen.provider == NO_MODEL:
+        return ""
+    return chosen.exposure or triage.default_exposure(chosen.provider)
+
+
+def _key_name(provider: str, base_url: str) -> str:
+    # one key per API and address: going from OpenAI to Mistral and back keeps both
+    return f"model:{provider}:{base_url.strip().rstrip('/')}"
+
+
+def save_api_key(provider: str, base_url: str, key: str) -> None:
+    vault.store(_key_name(provider, base_url), key)
+
+
+def api_key(provider: str, base_url: str) -> str | None:
+    """The API key kept for that provider at that address, from the keychain."""
+    if provider not in ("openai-compatible", "anthropic"):
+        return None
+    return vault.fetch(_key_name(provider, base_url))
+
+
+def model(chosen: Settings | None = None) -> triage.Provider:
+    """The provider the settings name, with its key from the keychain."""
+    chosen = chosen or settings()
+    if chosen.provider == NO_MODEL:
+        raise ValueError("no model is chosen: pick one in Settings › AI model")
+    base_url = chosen.base_url or triage.default_base_url(chosen.provider)
+    key = api_key(chosen.provider, base_url)
+    return triage.provider(chosen.provider, chosen.model or None, base_url, key)

@@ -1,5 +1,7 @@
 import hashlib
 
+import pytest
+
 from secret_triage import prompts
 from secret_triage.models import Candidate
 
@@ -31,20 +33,51 @@ def test_every_version_is_listed_under_its_own_name():
     assert prompts.VERSIONS[prompts.CURRENT.version] is prompts.CURRENT
 
 
-def test_the_finding_is_given_in_full_to_a_local_model():
-    text = prompts.render(prompts.V1, candidate("Welcome1!"), masked=False)
+def test_v2_only_says_more_about_what_may_be_masked():
+    assert prompts.CURRENT is prompts.V2
+    assert prompts.V2.user == prompts.V1.user
+    assert "e-mail addresses" in prompts.V2.system
+
+
+def test_the_finding_is_given_in_full_when_everything_may_be_shown():
+    text = prompts.render(prompts.V2, candidate("Welcome1!"), exposure=prompts.CLEAR)
     assert "File: share/it/deploy.ps1" in text
     assert "Rule: password-assignment" in text
     assert "Value: Welcome1!" in text
     assert '$password = "Welcome1!"' in text
 
 
-# a hosted model gets the shape of the value, never the value
-def test_masked_the_raw_value_appears_nowhere():
-    text = prompts.render(prompts.V1, candidate("Welcome1!"), masked=True)
+# masked, the model gets the shape of the value, never the value
+def test_value_masked_the_raw_value_appears_nowhere():
+    text = prompts.render(prompts.V2, candidate("Welcome1!"), exposure=prompts.VALUE)
     assert "Welcome1!" not in text
     assert "Value: *********" in text
     assert '$password = "*********"' in text
+
+
+# all masked: no letter of the value, nor of anything else that could be a secret,
+# but the names and words that tell the model what the value is
+def test_all_masked_hides_whatever_could_be_a_secret_and_keeps_the_words():
+    key = "Bu8IkJ9GtnAsutfahETpNzi2WZlzxUBhFmLOKPLf"
+    context = (
+        "user: jean.dupont@corp.fr  Soleil2024  Meroux100!\n"
+        f'$password = "{key}"\n'
+        "DB_PASSWORD=${DB_PASS}  sha256: 3f2a9c81d0e4b7a6  srv-app01"
+    )
+    finding = Candidate(**{**candidate(key).__dict__, "context": context})
+    text = prompts.render(prompts.V2, finding, exposure=prompts.ALL, others=["srv-app01"])
+    for hidden in ("Bu8", "jean.dupont", "corp", "Soleil2024", "Meroux100!", "3f2a9c81",
+                   "srv-app01"):
+        assert hidden not in text
+    for kept in ("$password", "DB_PASSWORD=${DB_PASS}", "sha256:", "user:"):
+        assert kept in text
+    assert f"Value: {'*' * 40}" in text
+    assert "****.******@****.**" in text  # an address still reads as one
+
+
+def test_an_unknown_exposure_is_an_error():
+    with pytest.raises(ValueError, match="exposure"):
+        prompts.render(prompts.V2, candidate("Welcome1!"), exposure="some")
 
 
 def test_the_schema_allows_exactly_the_two_labels():

@@ -68,9 +68,14 @@ data folder are required. A model is needed to triage, and only to triage:
 
 - **a local model**: [LM Studio](https://lmstudio.ai) with its server started
   (`lms server start`, http://localhost:1234/v1, the default), Ollama or
-  llama.cpp (`--base-url`). The pipeline is built and measured with Gemma 4 12B
-  QAT;
-- **or a subscription**: the `claude` or `codex` CLI, logged in. No API key.
+  llama.cpp. The pipeline is built and measured with Gemma 4 12B QAT;
+- **an API with its key**: any API speaking OpenAI's chat API (OpenAI, Mistral,
+  Gemini, OpenRouter, Groq, a company gateway such as LiteLLM), or Anthropic's;
+- **or a subscription**: the `claude` or `codex` CLI, logged in.
+
+The application opens on a setup the first time: the checks of this machine,
+then who sorts the findings and what it may see of them. Keys go to the
+system's keychain, never to a file.
 
 Three Python dependencies: [pypdf](https://pypi.org/project/pypdf/) for PDFs,
 [smbprotocol](https://pypi.org/project/smbprotocol/) to read SMB shares without
@@ -326,7 +331,7 @@ What this says:
 
 ```bash
 $ secret-triage triage ~/Library/Application\ Support/secret-triage/corpus/synthetic-42-400.jsonl
-400 candidates, 292 sent to google/gemma-4-12b-qat (local, prompt v1, raw values, they stay on this machine)
+400 candidates, 292 sent to google/gemma-4-12b-qat (local, prompt v1, values shown as they are, stays on this machine)
 292 answered (0 unusable), 0 calls failed
   131704 tokens in, 14130 out, 27m36s, 8.5 tok/s
   latency p50 5.3s, p95 6.3s, on the last 146 answers
@@ -346,20 +351,37 @@ counted as unusable, never turned into a verdict. A failed call is tried three
 times, and five failures in a row stop the run. A finding left without a verdict
 counts as flagged: it goes to a human.
 
-| Provider | What answers | Sees |
-|---|---|---|
-| `local` (default) | any server speaking the OpenAI chat API, at `--base-url` (default: LM Studio, `http://localhost:1234/v1`) | raw values |
-| `claude-code` | the `claude` CLI on its own login, tools off, run from an empty folder | masked values |
-| `codex` | the `codex` CLI on its own login | masked values |
+Without options, `triage` asks the model chosen in the application. Otherwise:
 
-Running a batch on a subscription is up to you and that subscription's terms.
+| `--provider` | What answers | Needs |
+|---|---|---|
+| `local` | any server speaking the OpenAI chat API on this machine (default `--base-url`: LM Studio, `http://localhost:1234/v1`) | nothing |
+| `openai-compatible` | any API speaking it: OpenAI, Mistral, Gemini, OpenRouter, Groq, a company gateway | `--base-url`, a key |
+| `anthropic` | Anthropic's Messages API | a key |
+| `claude-code` | the `claude` CLI on its own login, tools off, run from an empty folder | the CLI |
+| `codex` | the `codex` CLI on its own login | the CLI |
+
+The key is the one saved in the application (in the keychain, one per address),
+or the one in the environment variable `--api-key-env NAME` names. An API that
+refuses an option (a JSON schema, a temperature) gets the bare request from then
+on, and the answer is read out of its prose.
+
+`--exposure` says what the model is shown: `clear`, the value and the 100
+characters around it as they are (the default for `local`); `value`, the value
+masked; `all`, the value, the file's other values, e-mail addresses and anything
+shaped like a password masked (the default for the others). Masked, the model
+judges from names and words: on 80 synthetic findings, Gemma 4 12B went from
+0.75 precision and 1.00 recall seeing everything, to 0.61 and 0.96 with `all`.
+
+A batch on an API or a subscription is billed or counted as they do, and is up
+to you and their terms.
 `--limit 50` takes the first 50 candidates and estimates how long the whole file
 would take: a smoke run before a long one. `--include-dropped` sends the
 prefilter's drops to the model as well. `--concurrency N` keeps N calls in
 flight.
 
 The run file in the data folder's `runs/` holds the settings on its first line (provider,
-model, prompt version, source file and its SHA-256), then one line per answer as
+model, prompt version, what the model was shown, source file and its SHA-256), then one line per answer as
 it arrives: verdict, confidence, reason, tokens, latency, and cost when the
 provider gives one. A run cut short keeps what it got.
 
@@ -411,13 +433,13 @@ on Windows, macOS and Linux, Python 3.10 and 3.13, with gitleaks fetched by
   and the application never shows them again. A Git token reaches git through its
   environment, never a command line.
   TLS certificates are always checked (`SSL_CERT_FILE` for a company authority).
-- **Raw values stay on the machine.** `scan`, `review` and `ui` talk to nothing
-  beyond it but the sources they read, and `setup` downloads gitleaks, nothing
-  else. `triage` sends raw
-  values to a local model server only; the `claude` and `codex` CLIs, which send
-  what they get to a hosted model, are given masked values and masked context,
-  through their standard input: text from the scanned files never reaches a
-  command line.
+- **Raw values stay on the machine unless you choose otherwise.** `scan`,
+  `review` and `ui` talk to nothing beyond it but the sources they read, and
+  `setup` downloads gitleaks, nothing else. `triage` sends what the chosen
+  exposure allows: to a local model, everything by default; to an API or a
+  subscription, by default nothing that could be a secret. Each run records the
+  exposure it ran with. The CLIs get the prompt through their standard input:
+  text from the scanned files never reaches a command line.
 
 ## License
 

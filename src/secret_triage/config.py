@@ -55,10 +55,28 @@ def private(directory: Path) -> Path:
 # Ollama listens on http://localhost:11434/v1, llama.cpp's server on http://localhost:8080/v1
 LOCAL_BASE_URL = "http://localhost:1234/v1"
 
+# Anthropic's API, unless a gateway in front of it is given instead
+ANTHROPIC_BASE_URL = "https://api.anthropic.com"
+
+# APIs that speak the OpenAI chat API, offered by name when the model is set up.
+# Any other one works too, by its address: add it here to offer it by name
+API_PRESETS: dict[str, str] = {
+    "OpenAI": "https://api.openai.com/v1",
+    "Mistral": "https://api.mistral.ai/v1",
+    "Google Gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "OpenRouter": "https://openrouter.ai/api/v1",
+    "Groq": "https://api.groq.com/openai/v1",
+    "DeepSeek": "https://api.deepseek.com/v1",
+}
+
 # the model each provider gets when --model is not given. local: the one model the
-# pipeline is built and measured with. codex: None, the account's own default
+# pipeline is built and measured with. anthropic: the small fast one, a verdict is
+# a short answer. codex: the account's own default. openai-compatible: none, it
+# depends on the API
 DEFAULT_MODELS: dict[str, str | None] = {
     "local": "google/gemma-4-12b-qat",
+    "openai-compatible": None,
+    "anthropic": "claude-haiku-5-5",
     "claude-code": "haiku",
     "codex": None,
 }

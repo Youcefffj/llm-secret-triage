@@ -57,7 +57,7 @@ def fake_provider(answers):
     def ask(system, user):
         return triage.Reply(json.dumps(answers.pop(0)))
 
-    return triage.Provider("local", "fake-model", masked=False, ask=ask)
+    return triage.Provider("local", "fake-model", hosted=False, ask=ask)
 
 
 def test_a_triage_skips_the_drops_and_saves_each_answer(tmp_path, data_folder):
@@ -66,7 +66,7 @@ def test_a_triage_skips_the_drops_and_saves_each_answer(tmp_path, data_folder):
     answer = {"verdict": "secret", "confidence": 0.9, "reason": "a password"}
     provider = fake_provider([answer, answer])
 
-    started = workspace.start_triage(source, provider)
+    started = workspace.start_triage(source, provider, exposure="clear")
     assert [c.id for c in started.to_send] == ["0000000000000001", "0000000000000003"]
     assert started.run.parent == data_folder / "runs"
     workspace.run_triage(started, provider)
@@ -83,10 +83,10 @@ def test_the_latest_run_is_the_newest_on_that_very_file(tmp_path, data_folder):
         write_jsonl(path, [candidate(1)])
     answer = {"verdict": "not_secret", "confidence": 1, "reason": "a test"}
 
-    first = workspace.start_triage(source, fake_provider([answer]))
+    first = workspace.start_triage(source, fake_provider([answer]), exposure="clear")
     workspace.run_triage(first, fake_provider([answer]))
     # same name, another file: never mistaken for a run on `source`
-    elsewhere = workspace.start_triage(other, fake_provider([answer]))
+    elsewhere = workspace.start_triage(other, fake_provider([answer]), exposure="clear")
     workspace.run_triage(elsewhere, fake_provider([answer]))
 
     run, verdicts = workspace.latest_run(source)

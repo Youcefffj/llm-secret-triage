@@ -26,7 +26,7 @@ export function Settings({ route }) {
   </div>`;
 }
 
-function useMachine() {
+export function useMachine() {
   const { version } = useApp();
   const [machine, setMachine] = useState(null);
   const [error, setError] = useState(null);
@@ -42,28 +42,34 @@ function useMachine() {
 
 function Machine() {
   const { t } = useApp();
-  const { machine, error, checking, load } = useMachine();
-  const ready = machine && machine.checks.every((c) => c.ok || !c.required);
+  const machine = useMachine();
   return html`
     <div class="subhead"><h2>${t("settings.machine")}</h2>
-      <div class="page-actions"><${Button} small busy=${checking} onClick=${load}>${t("settings.recheck")}</${Button}></div>
+      <div class="page-actions"><${Button} small busy=${machine.checking} onClick=${machine.load}>${t("settings.recheck")}</${Button}></div>
     </div>
-    ${error ? html`<${ErrorNote} error=${error} onRetry=${load} />`
-    : !machine ? html`<${Loading} />`
-    : html`
-      <${Flash} kind=${ready ? "success" : "danger"}>${ready ? t("settings.ready") : t("settings.notReady")}</${Flash}>
-      <ul class="box checks">
-        ${machine.checks.map((check) => html`<li key=${check.name} class="box-row static">
-          <span class=${check.ok ? "c-ok" : check.required ? "c-bad" : "c-warn"}>
-            <${Icon} name=${check.ok ? "check" : check.required ? "x" : "alert"} /></span>
-          <div class="row-main">
-            <strong>${t("check.name." + check.name)}</strong>
-            ${!check.required ? html` <span class="label">${t("check.optional")}</span>` : null}
-            <p class="check-detail mono">${check.detail}</p>
-            ${check.ok ? null : html`<p class="check-fix"><${Rich} text=${t("check.fix." + check.name)} /></p>`}
-          </div>
-        </li>`)}
-      </ul>`}`;
+    <${MachineChecks} ...${machine} />`;
+}
+
+// what this machine has and lacks: in Settings, and as the setup's first step
+export function MachineChecks({ machine, error, load }) {
+  const { t } = useApp();
+  if (error) return html`<${ErrorNote} error=${error} onRetry=${load} />`;
+  if (!machine) return html`<${Loading} />`;
+  const ready = machine.checks.every((c) => c.ok || !c.required);
+  return html`
+    <${Flash} kind=${ready ? "success" : "danger"}>${ready ? t("settings.ready") : t("settings.notReady")}</${Flash}>
+    <ul class="box checks">
+      ${machine.checks.map((check) => html`<li key=${check.name} class="box-row static">
+        <span class=${check.ok ? "c-ok" : check.required ? "c-bad" : "c-warn"}>
+          <${Icon} name=${check.ok ? "check" : check.required ? "x" : "alert"} /></span>
+        <div class="row-main">
+          <strong>${t("check.name." + check.name)}</strong>
+          ${!check.required ? html` <span class="label">${t("check.optional")}</span>` : null}
+          <p class="check-detail mono">${check.detail}</p>
+          ${check.ok ? null : html`<p class="check-fix"><${Rich} text=${t("check.fix." + check.name)} /></p>`}
+        </div>
+      </li>`)}
+    </ul>`;
 }
 
 function Appearance() {

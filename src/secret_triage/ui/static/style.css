@@ -157,6 +157,7 @@ hr { border: 0; border-top: 1px solid var(--border-muted); margin: 24px 0; }
 .toolbar .search { flex: 1 1 280px; }
 .back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 12px; }
 .gap-top { margin-top: 24px; }
+.setup { max-width: 860px; }
 
 /* ---------- buttons */
 .btn {

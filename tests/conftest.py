@@ -130,14 +130,17 @@ ANSWER = json.dumps({"verdict": "secret", "confidence": 0.9, "reason": "a passwo
 
 @pytest.fixture
 def openai_server():
-    """A fake OpenAI-compatible server: (base url, requests received, replies to give first)."""
+    """A fake OpenAI-compatible server: (base url, requests received, replies to give first).
+
+    Each request is kept as (path, JSON body, headers), headers read whatever their case.
+    """
     received = []
     replies = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             length = int(self.headers["Content-Length"])
-            received.append((self.path, json.loads(self.rfile.read(length))))
+            received.append((self.path, json.loads(self.rfile.read(length)), self.headers))
             status, body = replies.pop(0) if replies else (200, None)
             body = body or {
                 "choices": [{"message": {"content": ANSWER}}],

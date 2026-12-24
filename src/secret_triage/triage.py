@@ -3,12 +3,15 @@
 A provider only turns (system prompt, user prompt) into a reply. Everything else,
 concurrency, retries, parsing and accounting, is the same whoever answers.
 
-Three providers, none needing an API key:
-- local: any server speaking the OpenAI chat API on this machine (LM Studio,
-  Ollama, llama.cpp). It sees the raw values: they don't leave the machine.
-- claude-code: the `claude` CLI, on its own login.
-- codex: the `codex` CLI, on its own login.
-The two CLIs send what they're given to a hosted model, so they get masked values.
+The providers, chosen by whoever sets the tool up:
+- local: a server speaking the OpenAI chat API on this machine (LM Studio, Ollama,
+  llama.cpp), no key.
+- openai-compatible: any API speaking it, with a key: OpenAI, Mistral, Gemini,
+  OpenRouter, Groq, a company gateway (LiteLLM...).
+- anthropic: Anthropic's own API, with a key.
+- claude-code, codex: those subscriptions' CLIs, on their own login.
+What the model is shown of a finding is a separate choice (prompts.EXPOSURES): by
+default everything for a local model, nothing that could be a secret for the others.
 """
 
 import json
@@ -32,6 +35,7 @@ ATTEMPTS = 3
 # this many failures in a row and the provider is down or out of quota: the run stops
 MAX_FAILURES_IN_A_ROW = 5
 _TIMEOUT = 300  # seconds. a local model can be slow, a stuck one must not hang the run
+_ANTHROPIC_VERSION = "2023-06-01"  # the Messages API's version header
 
 
 @dataclass(frozen=True)
@@ -46,12 +50,31 @@ class Reply:
 class Provider:
     name: str
     model: str
-    masked: bool  # hosted: the model sees masked values, raw ones stay on the machine
+    hosted: bool  # the prompt leaves this machine: off to an API or a subscription
     ask: Callable[[str, str], Reply]
 
 
+# who can be asked, and whether what they're sent leaves the machine
+PROVIDERS = {"local": False, "openai-compatible": True, "anthropic": True,
+             "claude-code": True, "codex": True}
+
+
+def default_base_url(name: str) -> str:
+    """Where a provider answers unless told otherwise. An openai-compatible API has no default."""
+    return {"local": config.LOCAL_BASE_URL, "anthropic": config.ANTHROPIC_BASE_URL}.get(name, "")
+
+
+def default_exposure(name: str) -> str:
+    """Everything for a model on this machine; for one elsewhere, nothing that could be a secret."""
+    return prompts.ALL if PROVIDERS[name] else prompts.CLEAR
+
+
 class ProviderError(RuntimeError):
-    """A call that got no reply: network, server, CLI."""
+    """A call that got no reply: network, server, CLI. `status`: the HTTP one, if any."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 class RunAborted(RuntimeError):
@@ -59,56 +82,135 @@ class RunAborted(RuntimeError):
 
 
 def provider(
-    name: str, model: str | None = None, base_url: str = config.LOCAL_BASE_URL
+    name: str, model: str | None = None, base_url: str | None = None, key: str | None = None
 ) -> Provider:
-    """The provider called `name`, on `model` or on that provider's default one."""
+    """The provider called `name`, on `model` or on that provider's default one.
+
+    `base_url` is where an API or a local server answers, `key` the API key if it needs one.
+    """
+    if name not in PROVIDERS:
+        raise ValueError(f"no provider called {name!r}: {', '.join(PROVIDERS)}")
     model = model or config.DEFAULT_MODELS[name]
-    if name == "local":
-        return local(model, base_url)
+    if name in ("local", "openai-compatible"):
+        if not model:
+            raise ValueError(f"{name}: which model? none given and no default")
+        if name == "openai-compatible" and not base_url:
+            raise ValueError("openai-compatible: the API's address is needed")
+        return openai_chat(name, model, base_url or default_base_url(name), key)
+    if name == "anthropic":
+        if not key:
+            raise ValueError("anthropic: an API key is needed")
+        return anthropic(model, key, base_url or default_base_url(name))
     if name == "claude-code":
         return claude_code(model)
-    if name == "codex":
-        return codex(model)
-    raise ValueError(f"no provider called {name!r}")
+    return codex(model)
 
 
-def local(model: str, base_url: str) -> Provider:
+def _post(url: str, body: dict, headers: dict[str, str]) -> dict:
+    """POST `body` as JSON, the answer as JSON. Any failure is a ProviderError."""
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:300]
+        raise ProviderError(f"HTTP {error.code} from {url}: {detail}", error.code) from error
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        raise ProviderError(f"no answer from {url}: {error}") from error
+
+
+def openai_chat(name: str, model: str, base_url: str, key: str | None) -> Provider:
+    """The OpenAI chat API, on this machine (local) or anywhere else (openai-compatible)."""
+    # the full request first. An API that refuses one of its options (a model that
+    # takes no temperature, a server without JSON schemas) gets the bare one from
+    # then on: the prompt asks for JSON anyway, and parse() reads it out of prose
+    bare = [False]
+
     def ask(system: str, user: str) -> Reply:
         body = {
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
+        tuned = {
             "temperature": 0,
             "max_tokens": 400,
-            # no thinking before the verdict: a classification gains nothing from it, and
-            # Gemma 4 spends some 300 tokens on it by default, 30 s a call on this machine
-            "reasoning_effort": "none",
             # constrained decoding: the server can only produce JSON of this shape
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": "verdict", "strict": True, "schema": prompts.SCHEMA},
             },
         }
-        request = urllib.request.Request(
-            base_url.rstrip("/") + "/chat/completions",
-            data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"},
-        )
+        if name == "local":
+            # no thinking before the verdict: a classification gains nothing from it, and
+            # Gemma 4 spends some 300 tokens on it by default, 30 s a call on this machine
+            tuned["reasoning_effort"] = "none"
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        url = base_url.rstrip("/") + "/chat/completions"
         try:
-            with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
-                data = json.load(response)
-        except urllib.error.HTTPError as error:
-            detail = error.read().decode("utf-8", "replace")[:300]
-            raise ProviderError(f"HTTP {error.code} from {base_url}: {detail}") from error
-        except (urllib.error.URLError, OSError) as error:
-            raise ProviderError(f"no answer from {base_url}: {error}") from error
+            data = _post(url, body if bare[0] else {**body, **tuned}, headers)
+        except ProviderError as error:
+            if bare[0] or error.status not in (400, 422):
+                raise
+            bare[0] = True
+            data = _post(url, body, headers)
         usage = data.get("usage") or {}
+        try:
+            text = data["choices"][0]["message"]["content"] or ""
+        except (KeyError, IndexError, TypeError) as error:
+            raise ProviderError(f"no answer in the reply from {url}: {str(data)[:300]}") from error
         return Reply(
-            text=data["choices"][0]["message"]["content"] or "",
+            text=text,
             tokens_in=usage.get("prompt_tokens"),
             tokens_out=usage.get("completion_tokens"),
         )
 
-    return Provider("local", model, masked=False, ask=ask)
+    return Provider(name, model, hosted=PROVIDERS[name], ask=ask)
+
+
+def anthropic(model: str, key: str, base_url: str) -> Provider:
+    """Anthropic's Messages API."""
+
+    def ask(system: str, user: str) -> Reply:
+        data = _post(
+            base_url.rstrip("/") + "/v1/messages",
+            {
+                "model": model,
+                "max_tokens": 400,
+                "temperature": 0,
+                "system": system,
+                "messages": [{"role": "user", "content": user}],
+            },
+            {"x-api-key": key, "anthropic-version": _ANTHROPIC_VERSION},
+        )
+        usage = data.get("usage") or {}
+        blocks = data.get("content") or []
+        text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+        return Reply(
+            text=text, tokens_in=usage.get("input_tokens"), tokens_out=usage.get("output_tokens")
+        )
+
+    return Provider("anthropic", model, hosted=True, ask=ask)
+
+
+def list_models(name: str, base_url: str | None, key: str | None) -> list[str]:
+    """The models an API offers to this key, as its /models lists them."""
+    if name == "anthropic":
+        url = (base_url or config.ANTHROPIC_BASE_URL).rstrip("/") + "/v1/models"
+        headers = {"x-api-key": key or "", "anthropic-version": _ANTHROPIC_VERSION}
+    else:
+        url = (base_url or config.LOCAL_BASE_URL).rstrip("/") + "/models"
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return sorted(entry["id"] for entry in json.load(response).get("data", []))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:300]
+        raise ProviderError(f"HTTP {error.code} from {url}: {detail}", error.code) from error
+    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as error:
+        raise ProviderError(f"no model list from {url}: {error}") from error
 
 
 _CLAUDE_INPUT_TOKENS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -152,7 +254,7 @@ def claude_code(model: str) -> Provider:
             cost_usd=data.get("total_cost_usd"),
         )
 
-    return Provider("claude-code", model, masked=True, ask=ask)
+    return Provider("claude-code", model, hosted=True, ask=ask)
 
 
 def codex(model: str | None) -> Provider:
@@ -190,7 +292,7 @@ def codex(model: str | None) -> Provider:
             tokens_out=usage.get("output_tokens"),
         )
 
-    return Provider("codex", model or "default", masked=True, ask=ask)
+    return Provider("codex", model or "default", hosted=True, ask=ask)
 
 
 def _run_cli(command: list[str], folder: str, prompt: str) -> str:
@@ -249,10 +351,16 @@ def parse(text: str) -> tuple[str, float, str]:
 
 
 def judge(
-    provider: Provider, prompt: prompts.Prompt, candidate: Candidate, started: float
+    provider: Provider,
+    prompt: prompts.Prompt,
+    candidate: Candidate,
+    started: float,
+    *,
+    exposure: str,
+    others: Sequence[str] = (),
 ) -> Verdict:
     """One candidate, retried on a failed call. A reply that doesn't parse is not retried."""
-    user = prompts.render(prompt, candidate, masked=provider.masked)
+    user = prompts.render(prompt, candidate, exposure=exposure, others=others)
     error = ""
     for attempt in range(ATTEMPTS):
         if attempt:
@@ -298,7 +406,7 @@ def judge(
     )
 
 
-def probe(provider: Provider) -> Verdict:
+def probe(provider: Provider, exposure: str | None = None) -> Verdict:
     """Ask the provider about one made-up finding: does it answer, how, and how fast."""
     made_up = Candidate(
         id="probe",
@@ -310,7 +418,8 @@ def probe(provider: Provider) -> Verdict:
         match="Welcome1!",
         context='$server = "srv-app01"\n$user = "svc_backup"\n$password = "Welcome1!"\n',
     )
-    return judge(provider, prompts.CURRENT, made_up, time.monotonic())
+    chosen = exposure or default_exposure(provider.name)
+    return judge(provider, prompts.CURRENT, made_up, time.monotonic(), exposure=chosen)
 
 
 def run(
@@ -318,6 +427,7 @@ def run(
     provider: Provider,
     prompt: prompts.Prompt,
     *,
+    exposure: str,
     concurrency: int = 1,
     on_verdict: Callable[[Verdict], None] = lambda verdict: None,
 ) -> list[Verdict]:
@@ -325,8 +435,17 @@ def run(
     started = time.monotonic()
     verdicts: list[Verdict] = []
     failures_in_a_row = 0
+    # what else was found in each file: masked in the context too, when exposure asks for it
+    by_file: dict[str, list[str]] = {}
+    for c in candidates:
+        by_file.setdefault(c.path, []).append(c.match)
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        futures = [pool.submit(judge, provider, prompt, c, started) for c in candidates]
+        futures = [
+            pool.submit(
+                judge, provider, prompt, c, started, exposure=exposure, others=by_file[c.path]
+            )
+            for c in candidates
+        ]
         try:
             for future in as_completed(futures):
                 verdict = future.result()

@@ -204,7 +204,43 @@ def test_the_models_page_sees_servers_and_tests_a_provider(ui, openai_server):
 
     body = {"provider": "local", "model": "google/gemma-4-12b-qat", "base_url": model_url}
     status, _, result = call(base, "/api/providers/test", token, body)
-    assert (status, result["verdict"], result["masked"]) == (200, "secret", False)
+    assert (status, result["verdict"], result["exposure"]) == (200, "secret", "clear")
+
+
+def test_the_first_launch_sets_a_model_up_with_its_key_kept_in_the_keychain(
+    ui, openai_server, data_folder, keychain
+):
+    base, token = ui
+    api_url, received, _ = openai_server
+    _, _, before = call(base, "/api/settings", token)
+    assert before["configured"] is False
+
+    form = {"provider": "openai-compatible", "base_url": api_url, "api_key": "sk-typed"}
+    _, _, listed = call(base, "/api/providers/models", token, form)
+    assert listed["models"] == ["google/gemma-4-12b-qat"]
+    status, _, saved = call(base, "/api/settings", token, {**form, "model": "gemma"})
+    assert status == 200 and "api_key" not in saved
+    assert "sk-typed" not in (data_folder / "settings.json").read_text()
+
+    # the key typed once is the one used from then on
+    _, _, providers = call(base, "/api/providers", token)
+    assert (providers["configured"], providers["has_key"], providers["exposure"]) == (
+        True, True, "all"
+    )
+    assert "Mistral" in providers["presets"]
+    body = {"provider": "openai-compatible", "base_url": api_url, "model": "gemma"}
+    _, _, result = call(base, "/api/providers/test", token, body)
+    assert (result["verdict"], result["exposure"]) == ("secret", "all")
+    assert received[-1][2]["Authorization"] == "Bearer sk-typed"
+    finding = received[-1][1]["messages"][1]["content"]
+    assert "Welcome1!" not in finding  # the made-up value stayed on this machine
+
+
+def test_with_no_model_chosen_a_triage_is_refused(ui, tmp_path, fake_gitleaks):
+    base, token = ui
+    call(base, "/api/settings", token, {"provider": "none"})
+    status, _, error = call(base, "/api/triage", token, {})
+    assert status == 400 and "no model" in error["error"]
 
 
 def test_the_settings_page_reports_on_this_machine(ui, data_folder):

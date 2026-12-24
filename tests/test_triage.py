@@ -25,8 +25,11 @@ def answer(verdict="secret", confidence=0.9, reason="a password in a script") ->
     return json.dumps({"verdict": verdict, "confidence": confidence, "reason": reason})
 
 
-def provider(ask, masked=False) -> triage.Provider:
-    return triage.Provider("fake", "fake-model", masked=masked, ask=ask)
+def provider(ask, hosted=False) -> triage.Provider:
+    return triage.Provider("fake", "fake-model", hosted=hosted, ask=ask)
+
+
+CLEAR = prompts.CLEAR
 
 
 @pytest.fixture(autouse=True)
@@ -67,7 +70,8 @@ def test_anything_else_is_an_error_not_a_guess(text, problem):
 
 def test_a_verdict_carries_what_it_cost():
     reply = triage.Reply(answer(), tokens_in=400, tokens_out=40, cost_usd=0.001)
-    verdict = triage.judge(provider(lambda s, u: reply), prompts.V1, candidate(1), 0.0)
+    ask = provider(lambda s, u: reply)
+    verdict = triage.judge(ask, prompts.V1, candidate(1), 0.0, exposure=CLEAR)
 
     assert (verdict.candidate_id, verdict.verdict, verdict.confidence) == (
         "0000000000000001",
@@ -88,7 +92,7 @@ def test_a_failed_call_is_retried():
             raise triage.ProviderError("connection refused")
         return triage.Reply(answer())
 
-    verdict = triage.judge(provider(ask), prompts.V1, candidate(1), 0.0)
+    verdict = triage.judge(provider(ask), prompts.V1, candidate(1), 0.0, exposure=CLEAR)
     assert len(calls) == 3
     assert verdict.verdict == "secret"
 
@@ -97,7 +101,7 @@ def test_a_call_failing_every_time_is_recorded_as_such():
     def ask(system, user):
         raise triage.ProviderError("connection refused")
 
-    verdict = triage.judge(provider(ask), prompts.V1, candidate(1), 0.0)
+    verdict = triage.judge(provider(ask), prompts.V1, candidate(1), 0.0, exposure=CLEAR)
     assert (verdict.verdict, verdict.replied, verdict.error) == (None, False, "connection refused")
 
 
@@ -108,22 +112,42 @@ def test_an_answer_that_does_not_parse_is_kept_as_it_came_and_not_retried():
         calls.append(user)
         return triage.Reply("It's probably a password.", tokens_out=7)
 
-    verdict = triage.judge(provider(ask), prompts.V1, candidate(1), 0.0)
+    verdict = triage.judge(provider(ask), prompts.V1, candidate(1), 0.0, exposure=CLEAR)
     assert len(calls) == 1
     assert (verdict.verdict, verdict.replied) == (None, True)
     assert verdict.reason == "It's probably a password."
     assert "no JSON" in verdict.error
 
 
-def test_a_hosted_provider_never_sees_the_raw_value():
+@pytest.mark.parametrize("exposure", [prompts.VALUE, prompts.ALL])
+def test_masked_the_raw_value_is_never_sent(exposure):
     seen = []
 
     def ask(system, user):
         seen.append(user)
         return triage.Reply(answer())
 
-    triage.judge(provider(ask, masked=True), prompts.V1, candidate(1), 0.0)
+    triage.judge(provider(ask, hosted=True), prompts.V2, candidate(1), 0.0, exposure=exposure)
     assert "Welcome1!" not in seen[0]
+
+
+# all masked: what else the file holds is hidden too, found by a rule or not
+def test_all_masked_the_file_s_other_values_are_hidden_as_well():
+    seen = []
+
+    def ask(system, user):
+        seen.append(user)
+        return triage.Reply(answer())
+
+    listing = "jean@corp.fr Soleil2024\nadmin  password = Welcome1!\nbackup: Hiver-2023x"
+    first = Candidate(**{**candidate(1).__dict__, "context": listing})
+    second = Candidate(**{**candidate(2).__dict__, "path": first.path, "match": "Hiver-2023x",
+                          "context": listing})
+    triage.run([first, second], provider(ask, hosted=True), prompts.V2, exposure=prompts.ALL)
+    for user in seen:
+        for secret in ("Welcome1!", "Hiver-2023x", "Soleil2024", "jean@corp.fr"):
+            assert secret not in user
+        assert "password = *********" in user
 
 
 # run: the whole batch
@@ -135,6 +159,7 @@ def test_every_candidate_gets_a_verdict_whatever_the_concurrency():
         [candidate(n) for n in range(20)],
         provider(lambda s, u: triage.Reply(answer())),
         prompts.V1,
+        exposure=CLEAR,
         concurrency=4,
         on_verdict=seen.append,
     )
@@ -149,7 +174,7 @@ def test_a_provider_that_keeps_failing_stops_the_run():
     seen = []
     with pytest.raises(triage.RunAborted, match="usage limit"):
         candidates = [candidate(n) for n in range(50)]
-        triage.run(candidates, provider(ask), prompts.V1, on_verdict=seen.append)
+        triage.run(candidates, provider(ask), prompts.V1, exposure=CLEAR, on_verdict=seen.append)
     assert len(seen) == triage.MAX_FAILURES_IN_A_ROW
 
 
@@ -158,11 +183,11 @@ def test_a_provider_that_keeps_failing_stops_the_run():
 
 def test_local_asks_for_json_of_the_schema_without_thinking(openai_server):
     base_url, received, _ = openai_server
-    reply = triage.local("gemma", base_url).ask("system text", "user text")
+    reply = triage.provider("local", "gemma", base_url).ask("system text", "user text")
 
     assert (reply.tokens_in, reply.tokens_out) == (420, 38)
     assert triage.parse(reply.text)[0] == "secret"
-    path, body = received[0]
+    path, body, headers = received[0]
     assert path == "/v1/chat/completions"
     assert body["model"] == "gemma"
     assert body["messages"] == [
@@ -172,22 +197,91 @@ def test_local_asks_for_json_of_the_schema_without_thinking(openai_server):
     assert body["temperature"] == 0
     assert body["reasoning_effort"] == "none"
     assert body["response_format"]["json_schema"]["schema"] == prompts.SCHEMA
+    assert "Authorization" not in headers
 
 
-def test_local_sees_raw_values():
-    assert triage.local("gemma", "http://localhost:1234/v1").masked is False
+def test_a_local_model_sees_everything_by_default_any_other_nothing_that_could_be_a_secret():
+    assert triage.provider("local", "gemma").hosted is False
+    assert triage.default_exposure("local") == prompts.CLEAR
+    for name in ("openai-compatible", "anthropic", "claude-code", "codex"):
+        assert triage.PROVIDERS[name] is True
+        assert triage.default_exposure(name) == prompts.ALL
 
 
 def test_local_turns_an_http_error_into_a_provider_error(openai_server):
     base_url, _, replies = openai_server
     replies.append((503, {"error": "model loading"}))
     with pytest.raises(triage.ProviderError, match="HTTP 503"):
-        triage.local("gemma", base_url).ask("s", "u")
+        triage.provider("local", "gemma", base_url).ask("s", "u")
 
 
 def test_local_with_nothing_listening_is_a_provider_error():
     with pytest.raises(triage.ProviderError, match="no answer"):
-        triage.local("gemma", "http://127.0.0.1:9/v1").ask("s", "u")
+        triage.provider("local", "gemma", "http://127.0.0.1:9/v1").ask("s", "u")
+
+
+# APIs with a key: OpenAI's chat API anywhere, Anthropic's own
+
+
+def test_an_openai_compatible_api_gets_its_key_and_no_local_only_option(openai_server):
+    base_url, received, _ = openai_server
+    api = triage.provider("openai-compatible", "mistral-small-latest", base_url, "sk-test")
+    assert api.hosted is True
+    assert triage.parse(api.ask("s", "u").text)[0] == "secret"
+    _, body, headers = received[0]
+    assert headers["Authorization"] == "Bearer sk-test"
+    assert "reasoning_effort" not in body
+    assert body["response_format"]["type"] == "json_schema"
+
+
+# an API refusing an option (no JSON schema, no temperature): the bare request, from then on
+def test_an_api_refusing_an_option_gets_the_bare_request_from_then_on(openai_server):
+    base_url, received, replies = openai_server
+    replies.append((400, {"error": {"message": "response_format is not supported"}}))
+    api = triage.provider("openai-compatible", "some-model", base_url, "sk-test")
+    api.ask("s", "u")
+    api.ask("s", "u")
+    sent = [body for _, body, _ in received]
+    assert "response_format" in sent[0]
+    assert all(set(body) == {"model", "messages"} for body in sent[1:])
+
+
+def test_an_api_needs_an_address_and_anthropic_a_key():
+    with pytest.raises(ValueError, match="address"):
+        triage.provider("openai-compatible", "gpt", None, "sk-test")
+    with pytest.raises(ValueError, match="key"):
+        triage.provider("anthropic", "claude-haiku-5-5", None, None)
+    with pytest.raises(ValueError, match="no provider"):
+        triage.provider("gemini")
+
+
+def test_anthropic_is_asked_through_its_messages_api(openai_server):
+    base_url, received, replies = openai_server
+    replies.append((200, {
+        "content": [{"type": "text", "text": answer("not_secret", 0.8)}],
+        "usage": {"input_tokens": 500, "output_tokens": 30},
+    }))
+    api = triage.provider("anthropic", None, base_url.removesuffix("/v1"), "sk-ant-test")
+    reply = api.ask("the system prompt", "the finding")
+
+    assert (api.model, api.hosted) == ("claude-haiku-5-5", True)
+    assert triage.parse(reply.text)[:2] == ("not_secret", 0.8)
+    assert (reply.tokens_in, reply.tokens_out) == (500, 30)
+    path, body, headers = received[0]
+    assert path == "/v1/messages"
+    assert (body["system"], body["messages"]) == (
+        "the system prompt", [{"role": "user", "content": "the finding"}]
+    )
+    assert headers["x-api-key"] == "sk-ant-test"
+    assert headers["anthropic-version"]
+
+
+def test_an_api_lists_its_models(openai_server):
+    base_url, _, _ = openai_server
+    listed = triage.list_models("openai-compatible", base_url, "sk-test")
+    assert listed == ["google/gemma-4-12b-qat"]
+    with pytest.raises(triage.ProviderError):
+        triage.list_models("openai-compatible", "http://127.0.0.1:9/v1", "sk-test")
 
 
 # the CLIs: subprocess.run replaced by what they print
@@ -235,7 +329,7 @@ def test_claude_code_runs_without_tools_in_an_empty_folder(monkeypatch):
     assert options["input"] == "the finding"
     assert "the finding" not in command
     assert "secret-triage-" in options["cwd"]  # not the repository, no CLAUDE.md read
-    assert triage.claude_code("haiku").masked is True
+    assert triage.claude_code("haiku").hosted is True
 
 
 def test_claude_code_reporting_an_error_is_a_provider_error(monkeypatch):

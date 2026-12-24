@@ -87,3 +87,37 @@ def test_unknown_settings_are_refused():
         registry.save_settings(colour="red")
     with pytest.raises(ValueError, match="unknown provider"):
         registry.save_settings(provider="gemini")
+
+
+def test_until_a_model_is_chosen_the_application_is_not_set_up():
+    assert registry.configured() is False
+    registry.save_settings(provider="local")
+    assert registry.configured() is True
+
+
+def test_what_the_model_is_shown_defaults_by_where_it_runs_and_can_be_chosen():
+    assert registry.exposure(registry.save_settings(provider="local")) == "clear"
+    assert registry.exposure(registry.save_settings(provider="anthropic", exposure="")) == "all"
+    chosen = registry.save_settings(provider="anthropic", exposure="clear")
+    assert registry.exposure(chosen) == "clear"
+    with pytest.raises(ValueError, match="unknown exposure"):
+        registry.save_settings(exposure="some")
+
+
+def test_an_api_key_is_kept_in_the_keychain_per_api_never_in_the_settings(data_folder, keychain):
+    mistral, openai = "https://api.mistral.ai/v1", "https://api.openai.com/v1"
+    registry.save_api_key("openai-compatible", mistral + "/", "sk-mistral")
+    registry.save_api_key("openai-compatible", openai, "sk-openai")
+    chosen = registry.save_settings(provider="openai-compatible", base_url=mistral, model="m")
+
+    assert registry.api_key("openai-compatible", mistral) == "sk-mistral"
+    assert registry.api_key("openai-compatible", openai) == "sk-openai"
+    assert "sk-" not in (data_folder / "settings.json").read_text()
+    assert registry.model(chosen).hosted is True
+
+
+def test_with_no_model_chosen_nothing_can_be_asked():
+    chosen = registry.save_settings(provider="none")
+    with pytest.raises(ValueError, match="no model"):
+        registry.model(chosen)
+    assert registry.exposure(chosen) == ""

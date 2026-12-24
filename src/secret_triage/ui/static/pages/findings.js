@@ -43,7 +43,7 @@ export function Findings({ route }) {
 }
 
 function FindingList({ params }) {
-  const { t, version, navigate, toast, watchJob } = useApp();
+  const { t, version, navigate, toast, watchJob, modelChosen } = useApp();
   const [all, setAll] = useState(null);
   const [error, setError] = useState(null);
   const filters = {
@@ -130,7 +130,7 @@ function FindingList({ params }) {
         <input type="search" placeholder=${t("findings.searchPlaceholder")} aria-label=${t("common.search")}
           value=${filters.q} onInput=${(e) => setFilter({ q: e.target.value })} />
       </div>
-      <${Button} onClick=${askModel} title=${t("findings.askModelHelp")}>${t("findings.askModel")}</${Button}>
+      ${modelChosen ? html`<${Button} onClick=${askModel} title=${t("findings.askModelHelp")}>${t("findings.askModel")}</${Button}>` : null}
       <${Button} icon="download" onClick=${exportCsv} disabled=${!shown.length} title=${t("findings.exportHelp")}>${t("findings.export")}</${Button}>
     </div>
 

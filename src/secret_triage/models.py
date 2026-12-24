@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -29,6 +30,45 @@ def mask(value: str) -> str:
     # keep the first 3 and last 2 chars, stars in between
     stars = len(value) - _MASK_PREFIX - _MASK_SUFFIX
     return f"{value[:_MASK_PREFIX]}{'*' * stars}{value[-_MASK_SUFFIX:]}"
+
+
+# what a text keeps when every value in it is hidden: a token is the run of characters
+# between spaces, quotes and the punctuation that separates a name from its value
+_TOKEN = re.compile(r"[^\s\"'`=:;,()\[\]<>|]+")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# $password, ${DB_PASS}, %APPDATA%: a name, which tells the model what the value is for
+_NAME = re.compile(r"[$%]?\{?[A-Za-z_]+\}?%?")
+# inside a word these say nothing about a password: paths, hosts, snake_case, dashes
+_PLAIN = set("_-./\\$%{}")
+
+
+def _shaped_like_a_secret(token: str) -> bool:
+    """Letters with a symbol (6 chars on), or letters with digits (8 on): Meroux100!, Soleil2024.
+
+    Short technical words stay (sha256, base64, x86_64): the model needs them to
+    tell a checksum from a password.
+    """
+    if _NAME.fullmatch(token) or not any(c.isalpha() for c in token):
+        return False
+    symbol = any(not c.isalnum() and c not in _PLAIN for c in token)
+    digit = any(c.isdigit() for c in token)
+    return (symbol and len(token) >= 6) or (digit and len(token) >= 8)
+
+
+def hide(text: str, values: Iterable[str] = ()) -> str:
+    """`text` with `values`, e-mail addresses and anything shaped like a password starred out.
+
+    What a hosted model gets when it may see nothing that could be a secret: the
+    values found in the file, and the ones no rule found, such as a list of
+    passwords without labels. Lengths are kept, and the words around them.
+    """
+    for value in sorted(set(values), key=len, reverse=True):
+        if value:
+            text = text.replace(value, "*" * len(value))
+    text = _EMAIL.sub(lambda m: re.sub(r"[^@.]", "*", m.group()), text)
+    return _TOKEN.sub(
+        lambda m: "*" * len(m.group()) if _shaped_like_a_secret(m.group()) else m.group(), text
+    )
 
 
 def digest(value: str) -> str:
@@ -179,7 +219,7 @@ class Run:
     prompt_version: str
     source: str                     # the scan or corpus file the candidates came from
     source_sha256: str
-    masked: bool                    # the model saw masked values, not raw ones
+    exposure: str                   # what the model saw: clear, value, all (prompts.EXPOSURES)
     include_dropped: bool           # the prefilter's drops went to the model too
     limit: int | None               # only the first `limit` candidates of the source
     concurrency: int
@@ -205,4 +245,7 @@ def read_run(path: Path) -> tuple[Run, list[Verdict]]:
     if not records or "run" not in records[0]:
         raise ValueError(f"not a run file: {path}")
     verdicts = [Verdict(**record["verdict"]) for record in records[1:]]
-    return Run(**records[0]["run"]), verdicts
+    run = dict(records[0]["run"])
+    if "masked" in run:  # a run from before the three levels: masked meant the value only
+        run["exposure"] = "value" if run.pop("masked") else "clear"
+    return Run(**run), verdicts

@@ -337,11 +337,8 @@ class Handler(BaseHTTPRequestHandler):
     def start_triage(self, _, __) -> None:
         body = self._body()
         chosen = registry.settings()
-        provider = triage.provider(
-            str(body.get("provider") or chosen.provider),
-            str(body.get("model") or chosen.model) or None,
-            str(body.get("base_url") or chosen.base_url),
-        )
+        provider = registry.model(chosen)  # ValueError, so a 400, when no model is chosen
+        exposure = registry.exposure(chosen)
         names = body.get("scans")
         if names:
             paths = [_scan_path(str(name)) for name in names]
@@ -354,7 +351,9 @@ class Handler(BaseHTTPRequestHandler):
 
         def work(job: Job) -> None:
             started = [
-                workspace.start_triage(path, provider, include_dropped=include_dropped)
+                workspace.start_triage(
+                    path, provider, exposure=exposure, include_dropped=include_dropped
+                )
                 for path in paths
             ]
             job.total = sum(len(s.to_send) for s in started)
@@ -377,30 +376,59 @@ class Handler(BaseHTTPRequestHandler):
             HTTPStatus.OK,
             {
                 "settings": asdict(chosen),
+                "exposure": registry.exposure(chosen),
+                "configured": registry.configured(),
+                "has_key": _has_key(chosen.provider, chosen.base_url),
                 "servers": [asdict(s) for s in doctor.local_servers(chosen.base_url)],
                 "clis": {name: shutil.which(name) for name in ("claude", "codex")},
                 "defaults": config.DEFAULT_MODELS,
+                "base_urls": {name: triage.default_base_url(name) for name in triage.PROVIDERS},
+                "hosted": triage.PROVIDERS,
+                "presets": config.API_PRESETS,
             },
         )
 
-    def test_provider(self, _, __) -> None:
+    def provider_action(self, parts: list[str], _) -> None:
+        """providers/test: a made-up finding through a model. providers/models: what an API has.
+
+        The key is the one typed in the form, else the one kept for that API.
+        """
         body = self._body()
-        provider = triage.provider(
-            str(body.get("provider") or "local"),
-            str(body.get("model") or "") or None,
-            str(body.get("base_url") or config.LOCAL_BASE_URL),
-        )
-        verdict = triage.probe(provider)
-        self._json(HTTPStatus.OK, {**asdict(verdict), "masked": provider.masked})
+        name = str(body.get("provider") or "local")
+        if name not in triage.PROVIDERS:
+            raise ValueError(f"unknown provider {name!r}")
+        base_url = str(body.get("base_url") or "") or triage.default_base_url(name)
+        key = str(body.get("api_key") or "") or registry.api_key(name, base_url)
+        if parts == ["models"]:
+            self._json(HTTPStatus.OK, {"models": triage.list_models(name, base_url, key)})
+            return
+        if parts != ["test"]:
+            raise ApiError(HTTPStatus.NOT_FOUND, f"no route POST /api/providers/{parts[0]}")
+        exposure = str(body.get("exposure") or "") or triage.default_exposure(name)
+        provider = triage.provider(name, str(body.get("model") or "") or None, base_url, key)
+        verdict = triage.probe(provider, exposure)
+        self._json(HTTPStatus.OK, {**asdict(verdict), "exposure": exposure})
 
     def get_settings(self, _, __) -> None:
-        self._json(HTTPStatus.OK, asdict(registry.settings()))
+        chosen = registry.settings()
+        self._json(HTTPStatus.OK, {**asdict(chosen), "configured": registry.configured()})
 
     def save_settings(self, _, __) -> None:
-        self._json(HTTPStatus.OK, asdict(registry.save_settings(**self._body())))
+        body = self._body()
+        key = str(body.pop("api_key", "") or "")
+        if key:  # typed once, then kept in the keychain, never in settings.json
+            provider = str(body.get("provider") or "")
+            if provider not in ("openai-compatible", "anthropic"):
+                raise ValueError(f"{provider or 'this provider'} takes no API key")
+            base_url = str(body.get("base_url") or "") or triage.default_base_url(provider)
+            registry.save_api_key(provider, base_url, key)
+        self._json(HTTPStatus.OK, asdict(registry.save_settings(**body)))
 
     def machine(self, _, __) -> None:
         chosen = registry.settings()
+        # the local server check is about a local model: an API's address is not one
+        if chosen.provider != "local":
+            chosen = registry.Settings()
         self._json(
             HTTPStatus.OK,
             {
@@ -480,11 +508,18 @@ _ROUTES: dict[tuple[str, str, int], Callable] = {
     ("POST", "triage", 1): Handler.start_triage,
     ("GET", "job", 1): Handler.job,
     ("GET", "providers", 1): Handler.providers,
-    ("POST", "providers", 2): Handler.test_provider,
+    ("POST", "providers", 2): Handler.provider_action,
     ("GET", "settings", 1): Handler.get_settings,
     ("POST", "settings", 1): Handler.save_settings,
     ("GET", "machine", 1): Handler.machine,
 }
+
+
+def _has_key(provider: str, base_url: str) -> bool:
+    try:
+        return bool(registry.api_key(provider, base_url or triage.default_base_url(provider)))
+    except vault.VaultError:
+        return False
 
 
 def _has_password(source: registry.Source) -> bool:
@@ -520,7 +555,7 @@ def _run(run) -> dict:
             "model": settings.model,
             "prompt_version": settings.prompt_version,
             "started_at": settings.started_at,
-            "masked": settings.masked,
+            "exposure": settings.exposure,
         },
         "timing": asdict(timing) | {"tokens_per_second": timing.tokens_per_second},
     }

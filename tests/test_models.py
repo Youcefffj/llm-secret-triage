@@ -131,7 +131,7 @@ def test_a_run_file_reads_back_as_written(tmp_path):
         prompt_version="v1",
         source="data/corpus/synthetic-42-400.jsonl",
         source_sha256="0930448045c3dc2849958ee7b3b20779da2881a538e1dd7718ace3d1ec1c7a93",
-        masked=False,
+        exposure="clear",
         include_dropped=False,
         limit=50,
         concurrency=1,
