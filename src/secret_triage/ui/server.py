@@ -32,6 +32,7 @@ from .. import (
     metrics,
     registry,
     report,
+    settle,
     triage,
     vault,
     workspace,
@@ -424,6 +425,16 @@ class Handler(BaseHTTPRequestHandler):
             registry.save_api_key(provider, base_url, key)
         self._json(HTTPStatus.OK, asdict(registry.save_settings(**body)))
 
+    def get_formats(self, _, __) -> None:
+        self._json(HTTPStatus.OK, _formats())
+
+    def save_formats(self, _, __) -> None:
+        entries = self._body().get("formats")
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "expected a list of formats")
+        registry.save_house_formats(entries)
+        self._json(HTTPStatus.OK, _formats())
+
     def machine(self, _, __) -> None:
         chosen = registry.settings()
         # the local server check is about a local model: an API's address is not one
@@ -512,6 +523,8 @@ _ROUTES: dict[tuple[str, str, int], Callable] = {
     ("GET", "settings", 1): Handler.get_settings,
     ("POST", "settings", 1): Handler.save_settings,
     ("GET", "machine", 1): Handler.machine,
+    ("GET", "formats", 1): Handler.get_formats,
+    ("POST", "formats", 1): Handler.save_formats,
 }
 
 
@@ -561,8 +574,18 @@ def _run(run) -> dict:
     }
 
 
+def _formats() -> dict:
+    """The house formats, and how many of the current findings each one settles."""
+    found = findings.current()
+    named = [f.settled.name for f in found if f.settled and f.settled.by == settle.HOUSE]
+    return {
+        "formats": [asdict(known) for known in registry.house_formats()],
+        "settled": {name: named.count(name) for name in dict.fromkeys(named)},
+    }
+
+
 def _finding(finding: findings.Finding) -> dict:
-    candidate, verdict = finding.candidate, finding.verdict
+    candidate, verdict, settled = finding.candidate, finding.verdict, finding.settled
     return {
         "fingerprint": finding.fingerprint,
         "id": candidate.id,
@@ -589,4 +612,5 @@ def _finding(finding: findings.Finding) -> dict:
         }
         if verdict
         else None,
+        "settled": asdict(settled) if settled else None,
     }

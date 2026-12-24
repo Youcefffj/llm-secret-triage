@@ -428,16 +428,21 @@ def run(
     prompt: prompts.Prompt,
     *,
     exposure: str,
+    found: Sequence[Candidate] = (),
     concurrency: int = 1,
     on_verdict: Callable[[Verdict], None] = lambda verdict: None,
 ) -> list[Verdict]:
-    """Every candidate through the provider, `concurrency` at a time, in no fixed order."""
+    """Every candidate through the provider, `concurrency` at a time, in no fixed order.
+
+    `found` is everything found where the candidates come from, sent or not: what
+    else was found in a candidate's file is masked in its context too, when the
+    exposure asks for it.
+    """
     started = time.monotonic()
     verdicts: list[Verdict] = []
     failures_in_a_row = 0
-    # what else was found in each file: masked in the context too, when exposure asks for it
     by_file: dict[str, list[str]] = {}
-    for c in candidates:
+    for c in [*found, *candidates]:
         by_file.setdefault(c.path, []).append(c.match)
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         futures = [

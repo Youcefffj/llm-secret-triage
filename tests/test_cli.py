@@ -46,7 +46,7 @@ def test_scan_then_review_lists_what_to_fix(tmp_path, monkeypatch, capsys, data_
     captured = capsys.readouterr()
     scan_file = captured.out.strip()
     assert scan_file.startswith(str(data_folder / "scans" / "share-"))
-    assert "to review      1" in captured.err
+    assert "1  confirmed without a model (next to its label)" in captured.err
 
     monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))  # the keyboard says yes
     assert main(["review", scan_file]) == 0

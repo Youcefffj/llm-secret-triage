@@ -16,6 +16,7 @@ from . import (
     prefilter,
     prompts,
     registry,
+    settle,
     synthetic,
     triage,
     vault,
@@ -35,12 +36,26 @@ def _scan(args: argparse.Namespace) -> int:
         return 1
 
     print(f"\r{scan.read} files read, {len(scan.unread)} not read", file=sys.stderr)
-    decisions = [prefilter.decide(candidate.match) for candidate in scan.candidates]
-    dropped = collections.Counter(d.reason for d in decisions if not d.kept)
+    house = registry.house_formats()
+    dropped: collections.Counter[str] = collections.Counter()
+    settled: collections.Counter[str] = collections.Counter()
+    for candidate in scan.candidates:
+        decision = prefilter.decide(candidate.match)
+        known = settle.settle(candidate, house) if decision.kept else None
+        if not decision.kept:
+            dropped[decision.reason] += 1
+        elif known is not None and known.verdict == LABEL_NOT_SECRET:
+            dropped[f"house format {known.name}"] += 1
+        elif known is not None:
+            how = _SETTLED_BY[known.by] + (f" {known.name}" if known.name else "")
+            settled[f"confirmed without a model ({how})"] += 1
+        else:
+            settled["for the model"] += 1
     print(f"{len(scan.candidates)} findings", file=sys.stderr)
-    print(f"  to review  {sum(d.kept for d in decisions):>5}", file=sys.stderr)
+    for how, count in sorted(settled.items(), key=lambda item: item[0] == "for the model"):
+        print(f"  {count:>5}  {how}", file=sys.stderr)
     for reason, count in dropped.most_common():
-        print(f"  dropped    {count:>5}  ({reason})", file=sys.stderr)
+        print(f"  {count:>5}  dropped ({reason})", file=sys.stderr)
     if scan.unread:
         print("not read", file=sys.stderr)
         reasons = collections.Counter(u.reason for u in scan.unread)
@@ -50,6 +65,14 @@ def _scan(args: argparse.Namespace) -> int:
     # stdout gets the path alone, so this works: secret-triage review $(secret-triage scan X)
     print(out)
     return 0
+
+
+_SETTLED_BY = {
+    settle.FORMAT: "known format",
+    settle.LABEL: "next to its label",
+    settle.RANDOM: "random string",
+    settle.HOUSE: "house format",
+}
 
 
 def _progress(done: int) -> None:

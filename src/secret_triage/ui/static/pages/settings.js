@@ -1,12 +1,14 @@
-// settings: the model, this machine, the language and theme, the data folder. A menu on the left
+// settings: the model, house formats, this machine, the language and theme, the data folder. A menu on the left
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
 import { api, useApp } from "../lib/core.js";
 import { link } from "../lib/route.js";
 import { Button, ErrorNote, Field, Flash, Icon, Loading, Rich } from "../components/ui.js";
+import { HouseFormats } from "./formats.js";
 import { ModelSettings } from "./models.js";
 
 const SECTIONS = [
   ["model", "settings.models", "models", ModelSettings],
+  ["formats", "settings.formats", "code", HouseFormats],
   ["machine", "settings.machine", "machine", Machine],
   ["appearance", "settings.appearance", "sun", Appearance],
   ["data", "settings.data", "lock", DataFolder],

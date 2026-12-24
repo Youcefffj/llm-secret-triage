@@ -1,12 +1,12 @@
 import csv
 import io
 
-from secret_triage import report, workspace
+from secret_triage import report, settle, workspace
 from secret_triage.findings import Finding
 from secret_triage.models import Candidate, Verdict
 
 
-def finding(match, status="confirmed", reason="", note=""):
+def finding(match, status="confirmed", reason="", note="", settled=None):
     candidate = Candidate("0000000000000001", "betterleaks", "filesystem", "share/it/deploy.ps1", 3,
                           "password-assignment", match, f"password = {match}")
     scan = workspace.ScanInfo(
@@ -14,7 +14,9 @@ def finding(match, status="confirmed", reason="", note=""):
         started_at="", finished_at="", files_read=1, unread=0, findings=1,
     )
     verdict = Verdict(candidate.id, "secret", 0.9, reason, None, True, 1, 1, None, 1.0, 1.0)
-    return Finding("f", candidate, scan, status, note, "2026-10-14T10:00:00", verdict, True, None)
+    return Finding(
+        "f", candidate, scan, status, note, "2026-10-14T10:00:00", verdict, settled, True, None
+    )
 
 
 def rows(text, delimiter=","):
@@ -27,8 +29,14 @@ def test_one_row_per_finding_with_where_it_is_and_what_was_decided():
     assert table[0][:4] == ["Status", "Source", "File", "Line"]
     assert table[1][:6] == ["confirmed", "IT share", "share/it/deploy.ps1", "3",
                             "password-assignment", "*********"]
-    assert table[1][6:8] == ["secret", "0.90"]
-    assert table[1][9] == "ticket INC-42"
+    assert table[1][6:9] == ["secret", "model", "0.90"]
+    assert table[1][10] == "ticket INC-42"
+
+
+def test_a_finding_settled_without_a_model_says_how():
+    settled = settle.Settled("not_secret", settle.HOUSE, "Matricules")
+    table = rows(report.findings_csv([finding("F63371", settled=settled)], lang="fr"), ";")
+    assert table[1][6:9] == ["not_secret", "format maison Matricules", ""]
 
 
 def test_no_raw_value_leaves_in_the_file_not_even_quoted():

@@ -261,3 +261,22 @@ def test_an_smb_password_goes_to_the_keychain_and_never_comes_back(ui, keychain)
     assert (listed["username"], listed["has_password"]) == ("CORP\\audit", True)
     assert "s3cret" not in json.dumps(listed)
     assert keychain.items == {("secret-triage", added["id"]): "s3cret"}
+
+
+def test_house_formats_are_saved_checked_and_counted(ui, tmp_path, fake_betterleaks):
+    base, token = ui
+    staff = {"name": "Matricules", "pattern": "Welcome\\d!", "action": "ignore"}
+    status, _, error = call(base, "/api/formats", token, {"formats": [{**staff, "pattern": "("}]})
+    assert status == 400 and "regular expression" in error["error"]
+
+    share = tmp_path / "share"
+    share.mkdir()
+    (share / "acces.txt").write_text("password: Welcome1!")
+    call(base, "/api/scans", token, {"type": "folder", "location": str(share)})
+    wait_for_job(base, token)
+    status, _, saved = call(base, "/api/formats", token, {"formats": [staff]})
+    assert status == 200
+    assert saved == {"formats": [staff], "settled": {"Matricules": 1}}
+    _, _, (finding,) = call(base, "/api/findings", token)
+    assert finding["kept"] is False and finding["dropped_by"] == "house"
+    assert finding["settled"] == {"verdict": "not_secret", "by": "house", "name": "Matricules"}

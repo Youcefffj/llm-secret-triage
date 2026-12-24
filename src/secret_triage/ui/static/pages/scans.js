@@ -99,7 +99,7 @@ function ScanDetail({ name, route }) {
           ${!f.kept ? html` <span class="label">${t("status.set_aside")}</span>` : null}
           <div class="row-meta"><span class="mono" title=${f.path}>${shortPath(f.path)}:${f.line}</span></div>
         </div>
-        <div class="row-side"><${VerdictLabel} verdict=${f.verdict} /></div>
+        <div class="row-side"><${VerdictLabel} verdict=${f.verdict} settled=${f.settled} /></div>
       </div>`)}
     </div>` : null}
 

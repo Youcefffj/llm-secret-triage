@@ -95,8 +95,13 @@ export function StatusLabel({ status }) {
 
 const VERDICT_LABEL = { secret: "label-severe", not_secret: "label-success", failed: "label-attention" };
 
-export function VerdictLabel({ verdict }) {
+// what a finding is: settled without a model (a key's format, a label...), else the model's answer
+export function VerdictLabel({ verdict, settled }) {
   const { t } = useApp();
+  if (settled) {
+    const by = t("settled." + settled.by) + (settled.name ? ` ${settled.name}` : "");
+    return html`<span class=${`label ${VERDICT_LABEL[settled.verdict]}`} title=${t("settled.title")}>${t("verdict." + settled.verdict)} · ${by}</span>`;
+  }
   if (!verdict) return html`<span class="muted">${t("verdict.untriaged")}</span>`;
   const kind = verdict.verdict || "failed";
   const confidence = verdict.confidence === null || verdict.confidence === undefined

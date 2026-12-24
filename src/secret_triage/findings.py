@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import config, labeler, prefilter, workspace
+from . import config, labeler, prefilter, registry, settle, workspace
 from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, Verdict, read_jsonl
 
 NEW = "new"                         # nobody looked yet
@@ -44,8 +44,9 @@ class Finding:
     note: str
     updated_at: str
     verdict: Verdict | None         # the model's, from the scan's latest triage
-    kept: bool                      # False: the prefilter set it aside
-    dropped_by: str | None
+    settled: settle.Settled | None  # what it is without a model: a key's format, a label...
+    kept: bool                      # False: the prefilter or a house format set it aside
+    dropped_by: str | None          # the prefilter's rule, or settle.HOUSE
 
 
 def fingerprint(candidate: Candidate) -> str:
@@ -77,14 +78,20 @@ def latest_scans() -> list[workspace.ScanInfo]:
 def current() -> list[Finding]:
     """Every finding of the latest scan of each place, with its status and the model's view."""
     states = _states()
+    house = registry.house_formats()
     found = []
     for info in latest_scans():
         run = workspace.latest_run(info.path)
         verdicts = {verdict.candidate_id: verdict for verdict in run[1]} if run else {}
-        for candidate in read_jsonl(info.path):
+        candidates = list(read_jsonl(info.path))
+        # a value is asked once per scan (workspace.start_triage): the answer holds wherever it is
+        by_value = {c.match: verdicts[c.id] for c in candidates if c.id in verdicts}
+        for candidate in candidates:
             mark = fingerprint(candidate)
             state = states.get(mark, {})
             decision = prefilter.decide(candidate.match)
+            settled = settle.settle(candidate, house)
+            set_aside = settled is not None and settled.verdict == LABEL_NOT_SECRET
             found.append(
                 Finding(
                     fingerprint=mark,
@@ -93,9 +100,10 @@ def current() -> list[Finding]:
                     status=state.get("status") or _from_label(candidate.label),
                     note=state.get("note", ""),
                     updated_at=state.get("updated_at", ""),
-                    verdict=verdicts.get(candidate.id),
-                    kept=decision.kept,
-                    dropped_by=decision.reason,
+                    verdict=verdicts.get(candidate.id) or by_value.get(candidate.match),
+                    settled=settled,
+                    kept=decision.kept and not set_aside,
+                    dropped_by=decision.reason or (settle.HOUSE if set_aside else None),
                 )
             )
     return found
@@ -159,11 +167,21 @@ class Overview:
     by_type: list[tuple[str, int]]          # rule, open findings, most first
     by_source: list[tuple[str, int, int]]   # place, open, all
     by_verdict: dict[str, int]              # secret, not_secret, failed, untriaged: on open ones
+    settled: dict[str, int] = field(default_factory=dict)  # open ones settled, by how
     trend: list[dict] = field(default_factory=list)     # one point per scan, oldest first
     unread: dict[str, int] = field(default_factory=dict)  # reason, files, over the latest scans
     places: int = 0
     scans: int = 0
     files_read: int = 0
+
+
+def verdict_of(finding: Finding) -> str:
+    """secret or not_secret, settled or the model's; failed; untriaged: nobody was asked yet."""
+    if finding.settled is not None:
+        return finding.settled.verdict
+    if finding.verdict is None:
+        return "untriaged"
+    return finding.verdict.verdict or "failed"
 
 
 def overview(found: list[Finding]) -> Overview:
@@ -176,9 +194,7 @@ def overview(found: list[Finding]) -> Overview:
         totals = by_source.setdefault(place, [0, 0])
         totals[0] += finding.status in OPEN
         totals[1] += 1
-    verdicts = Counter(
-        "untriaged" if f.verdict is None else f.verdict.verdict or "failed" for f in open_ones
-    )
+    verdicts = Counter(verdict_of(f) for f in open_ones)
     unread: Counter[str] = Counter()
     latest = latest_scans()
     for info in latest:
@@ -193,6 +209,7 @@ def overview(found: list[Finding]) -> Overview:
             key=lambda row: (-row[1], -row[2], row[0]),
         ),
         by_verdict={key: verdicts[key] for key in ("secret", "not_secret", "failed", "untriaged")},
+        settled=dict(Counter(f.settled.by for f in open_ones if f.settled).most_common()),
         trend=[
             {
                 "started_at": info.started_at,

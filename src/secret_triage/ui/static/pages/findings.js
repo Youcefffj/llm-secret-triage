@@ -13,6 +13,7 @@ const PRIORITY = { confirmed: 0, new: 1, accepted: 2, fixed: 3, false_positive: 
 const PAGE_SIZE = 50;
 
 function verdictOf(finding) {
+  if (finding.settled) return finding.settled.verdict;
   return finding.verdict ? finding.verdict.verdict || "failed" : "untriaged";
 }
 
@@ -196,7 +197,7 @@ function FindingList({ params }) {
               ${f.note ? html`<span class="sep"></span><span title=${f.note}>${t("findings.hasNote")}</span>` : null}
             </div>
           </div>
-          <div class="row-side"><${VerdictLabel} verdict=${f.verdict} /></div>
+          <div class="row-side"><${VerdictLabel} verdict=${f.verdict} settled=${f.settled} /></div>
         </div>`)}
 
       ${all.length ? html`<div class="box-footer">
@@ -281,13 +282,14 @@ function FindingPage({ fingerprint, params }) {
 
         <div class="comment">
           <div class="comment-head">
-            <strong>${t("detail.model")}</strong>
-            <span class="comment-side"><${VerdictLabel} verdict=${verdict} /></span>
+            <strong>${finding.settled ? t("detail.settled") : t("detail.model")}</strong>
+            <span class="comment-side"><${VerdictLabel} verdict=${verdict} settled=${finding.settled} /></span>
           </div>
           <div class="comment-body">
-            ${verdict ? html`<p>${maskAll(verdict.reason || verdict.error || "", all, reveal)}</p>`
+            ${finding.settled ? html`<p><${Rich} text=${t("settled." + finding.settled.by + "Text", { name: finding.settled.name })} /></p>`
+              : verdict ? html`<p>${maskAll(verdict.reason || verdict.error || "", all, reveal)}</p>`
               : html`<p class="muted">${t("detail.notAsked")}</p>`}
-            <p class="field-help">${t("hint.detailModel")}</p>
+            ${finding.settled ? null : html`<p class="field-help">${t("hint.detailModel")}</p>`}
           </div>
         </div>
 
@@ -328,7 +330,9 @@ function FindingPage({ fingerprint, params }) {
         </div>
         <div class="side-section">
           <span class="side-title">${t("detail.prefilter")}</span>
-          <span class="side-value">${finding.kept ? t("detail.kept") : t("detail.droppedBy", { rule: finding.dropped_by })}</span>
+          <span class="side-value">${finding.kept ? t("detail.kept")
+            : finding.dropped_by === "house" ? t("detail.droppedByHouse", { name: finding.settled.name })
+            : t("detail.droppedBy", { rule: finding.dropped_by })}</span>
         </div>
         <div class="side-section">
           <span class="side-title">${t("detail.fingerprint")}</span>

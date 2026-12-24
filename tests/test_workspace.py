@@ -1,6 +1,6 @@
 import json
 
-from secret_triage import triage, workspace
+from secret_triage import registry, triage, workspace
 from secret_triage.models import Candidate, read_jsonl, read_run, write_jsonl
 
 
@@ -48,9 +48,10 @@ def test_a_file_without_its_description_still_lists(data_folder):
     assert (info.location, info.files_read, info.findings) == ("", None, 1)
 
 
-def candidate(number: int, match: str = "Welcome1!") -> Candidate:
+# by default a word the wide net found: the model's to decide
+def candidate(number: int, match: str = "Welcome1!", rule: str = "password-shaped") -> Candidate:
     return Candidate(f"{number:016d}", "betterleaks", "filesystem", f"share/{number}.txt", 1,
-                     "password-assignment", match, f"password = {match}")
+                     rule, match, f"note {match}")
 
 
 def fake_provider(answers):
@@ -74,6 +75,25 @@ def test_a_triage_skips_the_drops_and_saves_each_answer(tmp_path, data_folder):
     run, verdicts = read_run(started.run)
     assert run.source == str(source.resolve())
     assert len(verdicts) == 2
+
+
+def test_what_is_settled_without_a_model_is_not_sent_and_a_value_goes_once(
+    tmp_path, data_folder
+):
+    staff = {"name": "Matricules", "pattern": r"[A-Z]\d{5}x", "action": "ignore"}
+    registry.save_house_formats([staff])
+    source = tmp_path / "scan.jsonl"
+    write_jsonl(source, [
+        candidate(1, "Welcome1!", rule="password-assignment"),   # beside its label
+        candidate(2, "K7#vQ9!mR2$wX4", rule="random-string"),
+        candidate(3, "AKIAZ7XQ4M2WJ8RTPLKD", rule="aws-access-token"),  # a key's own format
+        candidate(4, "F63371x"),                                  # a house format
+        candidate(5, "Soleil2024"),
+        candidate(6, "Soleil2024"),                               # the same value, elsewhere
+        candidate(7, "Xk9vT2qLm8Rp4Zw7", rule="generic-api-key"),
+    ])
+    started = workspace.start_triage(source, fake_provider([]), exposure="clear")
+    assert [c.id for c in started.to_send] == ["0000000000000005", "0000000000000007"]
 
 
 def test_the_latest_run_is_the_newest_on_that_very_file(tmp_path, data_folder):

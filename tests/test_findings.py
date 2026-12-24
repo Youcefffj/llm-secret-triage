@@ -103,3 +103,43 @@ def test_the_overview_counts_what_the_dashboard_draws(tmp_path, fake_betterleaks
     assert summary.unread == {"binary": 1}
     assert (summary.places, summary.scans, summary.files_read) == (1, 1, 3)
     assert summary.trend[0]["place"] == "Compta"
+
+
+def test_settled_findings_need_no_model_and_one_answer_holds_for_a_value_everywhere(
+    tmp_path, monkeypatch
+):
+    from secret_triage.scanners import betterleaks
+
+    def scan(documents):
+        rules = {"a.txt": "password-assignment", "b.txt": "password-shaped",
+                 "c.txt": "password-shaped", "d.txt": "password-shaped"}
+        return [
+            Candidate(path[-5], "betterleaks", "filesystem", path, 1,
+                      rules[path.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]], text, text)
+            for path, text in documents
+        ]
+
+    monkeypatch.setattr(betterleaks, "find_binary", lambda: "betterleaks")
+    monkeypatch.setattr(betterleaks, "scan", scan)
+    registry.save_house_formats([{"name": "Matricules", "pattern": r"F\d{5}x", "action": "ignore"}])
+    share = share_with(tmp_path, **{
+        "a.txt": "Welcome1!", "b.txt": "Soleil2024", "c.txt": "Soleil2024", "d.txt": "F63371x",
+    })
+    path, _ = workspace.scan(share)
+    asked = []
+
+    def ask(system, user):
+        asked.append(user)
+        return triage.Reply(json.dumps({"verdict": "secret", "confidence": 1, "reason": "r"}))
+
+    model = triage.Provider("local", "m", hosted=False, ask=ask)
+    workspace.run_triage(workspace.start_triage(path, model, exposure="clear"), model)
+    assert len(asked) == 1  # Soleil2024, once
+
+    found = by_path(findings.current())
+    assert found["a.txt"].settled.by == "label" and found["a.txt"].verdict is None
+    assert found["b.txt"].verdict.verdict == found["c.txt"].verdict.verdict == "secret"
+    assert (found["d.txt"].kept, found["d.txt"].dropped_by) == (False, "house")
+    summary = findings.overview(findings.current())
+    assert summary.by_verdict == {"secret": 3, "not_secret": 0, "failed": 0, "untriaged": 0}
+    assert summary.settled == {"label": 1}

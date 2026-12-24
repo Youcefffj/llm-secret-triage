@@ -207,3 +207,25 @@ def test_nothing_is_left_in_the_temporary_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(betterleaks.tempfile, "tempdir", None)  # re-read TMPDIR
     betterleaks.scan([("a.txt", "password=Welcome1!")])
     assert list(tmp_path.iterdir()) == []
+
+
+@needs_betterleaks
+def test_the_wide_net_finds_a_password_with_no_label_and_leaves_hashes_paths_and_files():
+    candidates = betterleaks.scan([(
+        "doc0",
+        "Gmail  jean.dupont  Soleil2024\nWifi bureau Bienvenue-7781.\n"
+        "a3f5c9d2e1b4a7f6c3d2e1f0a9b8c7d6 rapport2024.docx C:\\Users\\jean\\x9 "
+        "jean.dupont@corp.fr https://intranet.local/p4ge?id=77 d’accès Rentree\n"
+        "jeton K7#vQ9!mR2$wX4\n",
+    )])
+    assert {(c.rule, c.match) for c in candidates} == {
+        ("password-shaped", "Soleil2024"),
+        ("password-shaped", "Bienvenue-7781"),  # the dot ending the sentence left out
+        ("random-string", "K7#vQ9!mR2$wX4"),
+    }
+
+
+@needs_betterleaks
+def test_a_value_beside_its_label_is_the_label_rules_not_the_wide_nets():
+    (candidate,) = betterleaks.scan([("doc0", "mot de passe : Marseille13!\n")])
+    assert (candidate.rule, candidate.match) == ("password-assignment", "Marseille13!")

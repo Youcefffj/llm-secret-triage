@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import config, pipeline, prefilter, prompts, registry, triage
+from . import config, pipeline, prefilter, prompts, registry, settle, triage
 from .models import (
     Candidate,
     Run,
@@ -226,7 +226,7 @@ class Triage:
     exposure: str                   # what the model is shown of each finding
     everything: list[Candidate]     # the whole file
     candidates: list[Candidate]     # the first `limit` of it
-    to_send: list[Candidate]        # those the prefilter keeps, or all of them
+    to_send: list[Candidate]        # one of each value the prefilter keeps (or all), not settled
 
 
 def start_triage(
@@ -243,8 +243,16 @@ def start_triage(
         raise ValueError(f"no exposure called {exposure!r}: {', '.join(prompts.EXPOSURES)}")
     everything = list(read_jsonl(source))
     candidates = everything[:limit]
-    # the prefilter decides here: triage itself never knows it exists
-    to_send = [c for c in candidates if include_dropped or prefilter.decide(c.match).kept]
+    house = registry.house_formats()
+    # the prefilter and settle decide here: triage itself never knows they exist
+    to_send, asked = [], set()
+    for c in candidates:
+        if not (include_dropped or prefilter.decide(c.match).kept):
+            continue
+        if settle.settle(c, house) is not None or c.match in asked:
+            continue  # a value is asked once: its answer holds wherever it is (findings.current)
+        asked.add(c.match)
+        to_send.append(c)
     started = datetime.now()
     prompt = prompts.CURRENT
     model = re.sub(r"[^\w.-]+", "-", provider.model)
@@ -286,6 +294,7 @@ def run_triage(
         provider,
         prompts.CURRENT,
         exposure=started.exposure,
+        found=started.everything,
         concurrency=concurrency,
         on_verdict=save,
     )

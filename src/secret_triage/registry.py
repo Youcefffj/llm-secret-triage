@@ -1,4 +1,6 @@
-"""What a team has set up: the sources it scans, and the model it asks. A JSON file each.
+"""What a team has set up: the sources it scans, the model it asks, its house formats.
+
+A JSON file each.
 
 A source is a place to scan, saved once under a name: a folder, a Windows share,
 an archive. Its credentials, for the sources that need some, never go in here;
@@ -15,7 +17,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import config, prompts, triage, vault
+from . import config, prompts, settle, triage, vault
 from .sources import bitbucket, confluence, sharepoint, smb
 from .sources import git as git_source
 
@@ -244,6 +246,28 @@ def save_settings(**changes) -> Settings:
     updated = replace(settings(), **{key: str(value) for key, value in changes.items()})
     _write("settings.json", asdict(updated))
     return updated
+
+
+def house_formats() -> list[settle.HouseFormat]:
+    """The shapes of value the company declared: staff ids to set aside, its own tokens."""
+    return [settle.HouseFormat(**entry) for entry in _read("formats.json", [])]
+
+
+def save_house_formats(formats: list[dict]) -> list[settle.HouseFormat]:
+    """Replace the house formats. Each is checked first: nothing is saved if one is wrong."""
+    checked = [
+        settle.HouseFormat(
+            name=str(entry.get("name", "")).strip(),
+            pattern=str(entry.get("pattern", "")),
+            action=str(entry.get("action", "")),
+        )
+        for entry in formats
+    ]
+    names = [known.name for known in checked]
+    if len(set(names)) != len(names):
+        raise ValueError("two house formats have the same name")
+    _write("formats.json", [asdict(known) for known in checked])
+    return checked
 
 
 def configured() -> bool:

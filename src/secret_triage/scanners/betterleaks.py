@@ -29,8 +29,16 @@ CONTEXT_CHARS = 100
 # the password rules, on top of betterleaks' own (see the file for why)
 _CONFIG = Path(__file__).with_name("betterleaks.toml")
 
-# that file's rules: the value they give has its label and quotes left out
-_OWN_RULES = frozenset(re.findall(r'^id = "([^"]+)"$', _CONFIG.read_text("utf-8"), re.M))
+# that file's wide net: every word shaped like a password, label or not. A very
+# random one is a random string, settled without a model; the rest is the model's
+PASSWORD_SHAPED = "password-shaped"
+RANDOM_STRING = "random-string"
+WIDE_NET = (PASSWORD_SHAPED, RANDOM_STRING)
+
+# that file's other rules: the value they give has its label and quotes left out
+OWN_RULES = frozenset(
+    re.findall(r'^id = "([^"]+)"$', _CONFIG.read_text("utf-8"), re.M)
+) - set(WIDE_NET)
 
 # never --validation, which calls the provider with each key found (invariant 7), nor
 # --unsafe-auto-load-config, which would take the rules from a file in the share
@@ -156,25 +164,33 @@ def parse_report(report: str, documents: Sequence[tuple[str, str]]) -> list[Cand
 
 
 def _rank(rule: str) -> int:
-    """Of two rules on one value, the lower is kept: ours, a key's own format, a generic one."""
-    if rule in _OWN_RULES:
+    """Of two rules on one value, the lower is kept: ours, a key's own format, a generic
+    one, then the wide net, which knows the least about what it found."""
+    if rule in WIDE_NET:
+        return 3
+    if rule in OWN_RULES:
         return 0
     return 2 if rule.startswith("generic-") else 1
 
 
 def _one_each(found: Iterable[Candidate]) -> list[Candidate]:
-    """One finding per value and place, in path order.
+    """One finding per value and file, in path order.
 
     Two rules on the same line whose values hold one another saw the same thing:
     the password rule's Welcome3! and the generic rule's “Welcome3!” are one thing
-    to review, and the better rule's value is kept.
+    to review, and the better rule's value is kept. A value seen again further in
+    the file is the same finding (findings.fingerprint): its first place is kept.
     """
     kept: dict[tuple[str, int], list[Candidate]] = {}
-    for candidate in sorted(found, key=lambda c: (_rank(c.rule), len(c.match))):
+    seen: set[tuple[str, str]] = set()
+    for candidate in sorted(found, key=lambda c: (_rank(c.rule), len(c.match), c.line)):
         here = kept.setdefault((candidate.path, candidate.line), [])
         value = candidate.match
+        if (candidate.path, value) in seen:
+            continue
         if not any(value in other.match or other.match in value for other in here):
             here.append(candidate)
+            seen.add((candidate.path, value))
     # betterleaks reports in whatever order its workers finish
     return sorted(
         (candidate for here in kept.values() for candidate in here),

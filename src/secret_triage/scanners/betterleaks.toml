@@ -45,3 +45,59 @@ description = "Password inside a URL"
 regex = '''[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@"'<>]+:([^\s/@"'<>]+)@[\w.-]+'''
 secretGroup = 1
 keywords = ["://"]
+
+# The wide net: every word of the text shaped like a password, whatever is around it,
+# so a password in a table without its label is seen too ("Gmail  jean  Soleil2024").
+# Shaped like a password: letters with a symbol (6 chars on) or with digits (8 on).
+# The two rules below take the same words and split them: what is very random goes
+# to random-string, which is settled without a model; the rest to password-shaped,
+# which the model decides. Their filters say which words are left out, and the two
+# lists must stay alike: a hex string or a UUID (hashes, ids), a web address, a path,
+# an e-mail address, a file name. A word ends at a space, a quote, = : ; , brackets,
+# | or a typographic sign, and never on a dot: the one that ends a sentence.
+# Any other rule on the same value wins (betterleaks keeps the most specific): the
+# defaults are at 100, the generic ones under 0.
+[[rules]]
+id = "password-shaped"
+description = "Word shaped like a password, with no label"
+regex = '''(?m)(?:^|[\s"'`=:;,()\[\]{}<>|«»“”„‘’´…→←−–—•\x{00AD}\x{20D7}])([^\s"'`=:;,()\[\]{}<>|«»“”„‘’´…→←−–—•\x{00AD}\x{20D7}]{5,}[^\s"'`=:;,()\[\]{}<>|«»“”„‘’´…→←−–—•\x{00AD}\x{20D7}.])'''
+secretGroup = 1
+specificity = -1000
+filter = '''
+let s = finding["secret"];
+let symbol = s matches `[^\p{L}\p{N}_\-./\\$%{}]`;
+let digit = s matches `[0-9]`;
+len(s) > 64
+|| !(s matches `\p{L}`)
+|| !((symbol && len(s) >= 6) || (digit && len(s) >= 8))
+|| s matches `^[0-9a-fA-F-]{16,}$`
+|| s matches `^(?i)(?:https?|ftp|file|www\.)`
+|| s matches `[/\\]`
+|| s matches `@[\p{L}\p{N}-]+\.`
+|| s matches `(?i)\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|gif|zip|msg|html?|xml|json|exe|dll)$`
+|| (filter.tokenRatio(s) < 1.5 && filter.entropy(s) > 3.5
+    && s matches `\p{Ll}` && s matches `\p{Lu}` && digit && s matches `[^\p{L}\p{N}]`)
+'''
+
+# Very random: few characters per token of GPT-4's tokenizer (under 1.5, where a
+# word gives 3 to 4), high entropy, and lower case, upper case, digit and symbol
+# all there. Measured on the labelled corpus, 74% of what this keeps is a real key
+# or password: the rest is encoded text, signatures, public keys.
+[[rules]]
+id = "random-string"
+description = "Very random string, with no label"
+regex = '''(?m)(?:^|[\s"'`=:;,()\[\]{}<>|«»“”„‘’´…→←−–—•\x{00AD}\x{20D7}])([^\s"'`=:;,()\[\]{}<>|«»“”„‘’´…→←−–—•\x{00AD}\x{20D7}]{5,}[^\s"'`=:;,()\[\]{}<>|«»“”„‘’´…→←−–—•\x{00AD}\x{20D7}.])'''
+secretGroup = 1
+specificity = -1000
+filter = '''
+let s = finding["secret"];
+let digit = s matches `[0-9]`;
+len(s) > 64
+|| s matches `^[0-9a-fA-F-]{16,}$`
+|| s matches `^(?i)(?:https?|ftp|file|www\.)`
+|| s matches `[/\\]`
+|| s matches `@[\p{L}\p{N}-]+\.`
+|| s matches `(?i)\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|gif|zip|msg|html?|xml|json|exe|dll)$`
+|| !(filter.tokenRatio(s) < 1.5 && filter.entropy(s) > 3.5
+    && s matches `\p{Ll}` && s matches `\p{Lu}` && digit && s matches `[^\p{L}\p{N}]`)
+'''
