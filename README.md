@@ -15,6 +15,9 @@ This repository contains:
   formats included;
 - a generator for a labelled synthetic corpus of such findings, reproducible
   from a seed;
+- a wide net: every word shaped like a password is a finding, label or not;
+- what needs no model settled without one: a key in its provider's format, a
+  password beside its label, a very random string, a company's own formats;
 - a deterministic prefilter that drops the findings which cannot be a
   credential, reading the value alone, and a command that measures what it drops;
 - a triage layer: a model reads each remaining finding in its context and says
@@ -144,9 +147,11 @@ and `bin/` for betterleaks.
 $ secret-triage scan share
 scanning share...
 5 files read, 2 not read
-5 findings
-  to review      4
-  dropped        1  (placeholder_token)
+6 findings
+      2  confirmed without a model (next to its label)
+      1  confirmed without a model (known format)
+      2  for the model
+      1  dropped (placeholder_token)
 not read
       1  binary
       1  encrypted
@@ -172,16 +177,46 @@ A table (Word, Excel, OpenDocument, CSV) comes out row by row, then each row
 again cell by cell under its column name: a password in a column headed
 *Mot de passe* reads `Mot de passe: …`, like one written by hand.
 
-betterleaks runs over that text with its own rules plus three: a password next to
-its label (`password=`, `pwd:`, `mot de passe :`, `Mot de passe du réseau invité :`,
-`Password | …` in a table, Word's `« … »` and `“…”` quotes left out), a password
-said in a sentence (`le mot de passe provisoire est …`, `the NAS password is …`,
-when the value holds a digit or a symbol) and a password inside a URL
-(`postgres://user:…@host`). Its defaults look for high-entropy keys and miss all
-three. The prefilter then sets aside what cannot
-be a secret, `changeme` here. Each finding keeps the 100 characters before and
-after the value; in a document, its line number is the one in the extracted
-text.
+Betterleaks runs over that text with its own rules, which know some 200 key
+formats, plus five of this tool's:
+
+- a password next to its label (`password=`, `pwd:`, `mot de passe :`,
+  `Mot de passe du réseau invité :`, `Password | …` in a table, Word's `« … »`
+  and `“…”` quotes left out), said in a sentence (`le mot de passe provisoire
+  est …`, `the NAS password is …`, when the value holds a digit or a symbol), or
+  inside a URL (`postgres://user:…@host`);
+- the wide net: every word shaped like a password, label or not (letters with
+  digits, 8 characters on, or with a symbol, 6 on), so a password in a table
+  without its label (`Gmail  jean  Soleil2024`) is seen too. Hex strings and
+  UUIDs, paths, web and e-mail addresses and file names are left out;
+- among those words, a very random one is a *random string*: under 1.5
+  characters per token of GPT-4's tokenizer (a word gives 3 to 4), high entropy,
+  and lower case, upper case, digit and symbol all there.
+
+The prefilter then sets aside what cannot be a secret, `changeme` here, and
+what can be settled without a model is:
+
+| Found | Becomes | Right, on the labelled corpus |
+|---|---|---|
+| a key in its provider's own format | a secret, *known format* | 84 %: the rest are retired keys still quoted in a changelog |
+| a password beside its label, or in a URL | a secret, *next to its label* | 77 % |
+| a random string | a secret, *random string* | 36 %: signatures and public keys look the same, check them |
+| a value of a house format | what the company said | |
+| anything else: a generic rule, the wide net | left to the model | |
+
+Entropy and tokens can't set a word aside as surely not a password: on 7,224
+common human passwords, any threshold that saves model calls loses 13 % to 99 %
+of them (`Soleil2024` reads like a word). On a real share of 10,000 files the
+wide net found 2,821 words for the model, 1,820 distinct values, in 49 s.
+
+Each finding keeps the 100 characters before and after the value; in a
+document, its line number is the one in the extracted text.
+
+**House formats.** In the application's Settings, a company lists the shapes of
+value it knows, each a regular expression the whole value must match: set aside
+(staff ids, references, its own hashes) or confirmed (its internal token
+formats). They apply to every finding, current ones included, and the page says
+how many each one settles. They are kept in `formats.json` in the data folder.
 
 What could not be read is listed with the reason in `…-unread.txt`, next to the
 scan, so it can be opened by hand: Office files saved with a password,
@@ -341,7 +376,9 @@ $ secret-triage triage ~/Library/Application\ Support/secret-triage/corpus/synth
 ~/Library/Application Support/secret-triage/runs/synthetic-42-400-local-google-gemma-4-12b-qat-v1-20261014-000136.jsonl
 ```
 
-What the prefilter drops stays out, 108 candidates here. Every other one goes to
+What the prefilter drops stays out, 108 candidates here. On a scan, what was
+settled without a model stays out too, and a value found in several places is
+asked once: its answer holds for each of them. Every other one goes to
 the model with its file, its rule and the 100 characters around it, under a
 versioned prompt: `v1`, pinned by a test, so a better wording becomes `v2` and
 never changes what an earlier run meant. The answer must be
@@ -426,7 +463,8 @@ on Windows, macOS and Linux, Python 3.10 and 3.13, with betterleaks fetched by
   outside the repository; corpora are regenerated from their seed, never
   committed.
 - **No credential is ever tried.** Nothing the tool finds is tested against the
-  service it belongs to.
+  service it belongs to. Betterleaks can try the keys it finds: it is never run
+  with `--validation`, nor allowed to read rules from the scanned folder.
 - **Passwords of the sources stay in the keychain.** An SMB password, a
   Confluence or Bitbucket token, an Entra ID application secret go to Windows
   Credential Manager, the macOS Keychain or the Secret Service, never to a file,

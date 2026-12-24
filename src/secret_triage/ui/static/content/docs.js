@@ -192,6 +192,7 @@ export const ARTICLES = [
       title: "Choosing a model",
       blocks: [
         ["p", "The scanner flags anything shaped like a secret. A model reads each finding with its context and says whether it's a real one. It never decides alone: a finding it can't judge stays to review, and your decision always wins. Everything here is set in **Settings › AI model**, or in the setup on first launch."],
+        ["p", "Not everything goes to it. A key in its provider's own format, a password beside its label, a very random string and a value of a house format are settled without a model, and a value found in several places is asked once: on a share, most of what the model reads is the wide net's words, `Soleil2024` in a table."],
         ["table", ["Who sorts", "What it needs", "Where the finding goes"], [
           ["**Local AI**: LM Studio, Ollama, llama.cpp", "a model server on this machine", "nowhere: it stays on this machine"],
           ["**OpenAI-compatible API**: OpenAI, Mistral, Gemini, OpenRouter, Groq, a company gateway (LiteLLM…)", "the API's address and a key", "to that API"],
@@ -242,6 +243,7 @@ export const ARTICLES = [
       title: "Choisir un modèle",
       blocks: [
         ["p", "Le scanner signale tout ce qui a la forme d'un secret. Un modèle lit chaque trouvaille avec son contexte et dit si c'en est un vrai. Il ne décide jamais seul : une trouvaille qu'il ne sait pas juger reste à revoir, et votre décision l'emporte toujours. Tout se règle dans **Réglages › Modèle d'IA**, ou dans l'assistant du premier lancement."],
+        ["p", "Tout ne lui est pas envoyé. Une clé dans le format de son fournisseur, un mot de passe à côté de son libellé, une chaîne très aléatoire et une valeur d'un format maison sont tranchés sans modèle, et une valeur trouvée à plusieurs endroits n'est demandée qu'une fois : sur un partage, le modèle lit surtout les mots du filet large, `Soleil2024` dans un tableau."],
         ["table", ["Qui trie", "Ce qu'il faut", "Où part la trouvaille"], [
           ["**IA locale** : LM Studio, Ollama, llama.cpp", "un serveur de modèle sur ce poste", "nulle part : elle reste sur ce poste"],
           ["**API compatible OpenAI** : OpenAI, Mistral, Gemini, OpenRouter, Groq, une passerelle d'entreprise (LiteLLM…)", "l'adresse de l'API et une clé", "vers cette API"],
@@ -319,7 +321,7 @@ export const ARTICLES = [
           "Mark the finding **Fixed**.",
         ]],
         ["h", "What the prefilter sets aside"],
-        ["p", "Values that can't be a credential (`changeme`, `${DB_PASSWORD}`, `xxxx`) are set aside before the model. Tick **Include what the prefilter set aside** on the Findings page to see them."],
+        ["p", "Values that can't be a credential (`changeme`, `${DB_PASSWORD}`, `xxxx`), and those of a house format you set aside, never reach the model. **Show the … set aside**, under the list on the Findings page, shows them."],
       ],
     },
     fr: {
@@ -350,7 +352,7 @@ export const ARTICLES = [
           "Marquez la trouvaille **Corrigé**.",
         ]],
         ["h", "Ce que le préfiltre écarte"],
-        ["p", "Les valeurs qui ne peuvent pas être un identifiant (`changeme`, `${DB_PASSWORD}`, `xxxx`) sont écartées avant le modèle. Cochez **Inclure ce que le préfiltre a écarté** dans la page Trouvailles pour les voir."],
+        ["p", "Les valeurs qui ne peuvent pas être un identifiant (`changeme`, `${DB_PASSWORD}`, `xxxx`), et celles d'un format maison que vous écartez, n'arrivent jamais au modèle. **Afficher les … écartées**, sous la liste de la page Trouvailles, les montre."],
       ],
     },
   },
@@ -361,9 +363,10 @@ export const ARTICLES = [
       blocks: [
         ["ol", [
           "**Read.** Each file of the source is opened once and its text extracted: Office, PDF, Outlook, zip included. Tables come out row by row and cell by cell under their column name, so `Password: …` reads the same in a spreadsheet as in a note.",
-          "**Scan.** betterleaks runs over that text with its ~200 rules for keys and tokens, plus three of this tool: a password next to its label (`password=`, `mot de passe :`, `Password | …`), a password said in a sentence (`the password is …`, `le mot de passe provisoire est …`), and a password inside a URL (`postgres://user:…@host`).",
+          "**Scan.** Betterleaks runs over that text with its ~200 rules for keys and tokens, plus this tool's: a password next to its label (`password=`, `mot de passe :`, `Password | …`), said in a sentence (`the password is …`), or inside a URL (`postgres://user:…@host`); and a wide net, every word shaped like a password whatever is around it (`Gmail  jean  Soleil2024` in a table). Hex strings, paths, addresses and file names are left out.",
           "**Prefilter.** Values that can't be a credential are set aside, from the value alone: templates, placeholder words, too few distinct characters.",
-          "**Triage.** A model reads each remaining finding with the 100 characters around it and answers in a fixed format: verdict, confidence, reason. An answer that doesn't fit is kept as unusable, never guessed.",
+          "**Settle without a model.** A key in its provider's own format, a password beside its label, a very random string (few characters per token, high entropy, every kind of character) are taken as secrets; a value of one of your **house formats** (Settings) is confirmed or set aside as you said. The finding's page says which.",
+          "**Triage.** A model reads each remaining finding with the 100 characters around it and answers in a fixed format: verdict, confidence, reason. A value found in several places is asked once. An answer that doesn't fit is kept as unusable, never guessed.",
           "**Review.** You decide; your decisions follow the finding from one scan to the next.",
         ]],
         ["p", "The text of a file lives in memory until betterleaks has read it, then is dropped. Nothing of a file is kept but its findings."],
@@ -374,9 +377,10 @@ export const ARTICLES = [
       blocks: [
         ["ol", [
           "**Lire.** Chaque fichier de la source est ouvert une fois et son texte extrait : Office, PDF, Outlook, zip compris. Les tableaux sortent ligne par ligne et cellule par cellule sous le nom de leur colonne : `Mot de passe : …` se lit pareil dans un tableur que dans une note.",
-          "**Scanner.** betterleaks passe sur ce texte avec ses quelque 200 règles de clés et de jetons, plus trois de cet outil : un mot de passe à côté de son libellé (`password=`, `mot de passe :`, `Password | …`), un mot de passe donné dans une phrase (`le mot de passe provisoire est …`, `the password is …`), et un mot de passe dans une URL (`postgres://user:…@hote`).",
+          "**Scanner.** Betterleaks passe sur ce texte avec ses quelque 200 règles de clés et de jetons, plus celles de cet outil : un mot de passe à côté de son libellé (`password=`, `mot de passe :`, `Password | …`), donné dans une phrase (`le mot de passe provisoire est …`) ou dans une URL (`postgres://user:…@hote`) ; et un filet large, chaque mot en forme de mot de passe quoi qu'il y ait autour (`Gmail  jean  Soleil2024` dans un tableau). Les chaînes hexadécimales, chemins, adresses et noms de fichiers sont laissés de côté.",
           "**Préfiltrer.** Les valeurs qui ne peuvent pas être un identifiant sont écartées, sur la valeur seule : modèles de configuration, mots d'exemple, trop peu de caractères différents.",
-          "**Trier.** Un modèle lit chaque trouvaille restante avec les 100 caractères autour d'elle et répond dans un format fixe : verdict, confiance, raison. Une réponse hors format est gardée comme inexploitable, jamais devinée.",
+          "**Trancher sans modèle.** Une clé dans le format de son fournisseur, un mot de passe à côté de son libellé, une chaîne très aléatoire (peu de caractères par token, entropie élevée, tous les types de caractères) sont pris comme des secrets ; une valeur de l'un de vos **formats maison** (Réglages) est confirmée ou écartée comme vous l'avez dit. La page de la trouvaille dit lequel.",
+          "**Trier.** Un modèle lit chaque trouvaille restante avec les 100 caractères autour d'elle et répond dans un format fixe : verdict, confiance, raison. Une valeur trouvée à plusieurs endroits n'est demandée qu'une fois. Une réponse hors format est gardée comme inexploitable, jamais devinée.",
           "**Relire.** Vous décidez ; vos décisions suivent la trouvaille d'un scan à l'autre.",
         ]],
         ["p", "Le texte d'un fichier reste en mémoire le temps que betterleaks le lise, puis il est oublié. Rien d'un fichier n'est gardé, sauf ses trouvailles."],
@@ -392,7 +396,7 @@ export const ARTICLES = [
           "**This application is for this machine only.** It listens on 127.0.0.1, never on the network. Each start prints a new address with a secret token: without it, nothing answers.",
           "**Raw values stay on this machine, unless you choose otherwise.** Scans live in your data folder (see Settings), readable by your account only. A local model sees the values; an API or a subscription gets what **Settings › AI model** allows, by default nothing that could be a secret.",
           "**Exports are masked.** The CSV shows `Wel*****!`-style values, never the secrets themselves, even when the model quoted them in its reason.",
-          "**Nothing is ever tried.** No password or key found is tested against the service it belongs to.",
+          "**Nothing is ever tried.** No password or key found is tested against the service it belongs to: Betterleaks can, and is never asked to.",
           "**What's on screen is masked too**, until you tick **Show the values**.",
         ]],
         ["h", "On a server"],
@@ -407,7 +411,7 @@ export const ARTICLES = [
           "**Cette application ne sert que ce poste.** Elle écoute sur 127.0.0.1, jamais sur le réseau. Chaque démarrage affiche une nouvelle adresse avec un jeton secret : sans lui, rien ne répond.",
           "**Les valeurs en clair restent sur ce poste, sauf choix contraire.** Les scans sont dans votre dossier de données (voir Réglages), lisible par votre compte seulement. Un modèle local voit les valeurs ; une API ou un abonnement reçoit ce que **Réglages › Modèle d'IA** autorise, par défaut rien qui puisse être un secret.",
           "**Les exports sont masqués.** Le CSV montre des valeurs du genre `Wel*****!`, jamais les secrets eux-mêmes, même quand le modèle les a cités dans sa raison.",
-          "**Rien n'est jamais essayé.** Aucun mot de passe ni clé trouvé n'est testé auprès du service auquel il appartient.",
+          "**Rien n'est jamais essayé.** Aucun mot de passe ni clé trouvé n'est testé auprès du service auquel il appartient : Betterleaks sait le faire, on ne le lui demande jamais.",
           "**Ce qui est à l'écran est masqué aussi**, tant que vous ne cochez pas **Afficher les valeurs**.",
         ]],
         ["h", "Sur un serveur"],
