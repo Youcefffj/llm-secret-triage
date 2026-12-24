@@ -7,7 +7,7 @@ from secret_triage.models import Candidate, Verdict
 
 
 def finding(match, status="confirmed", reason="", note=""):
-    candidate = Candidate("0000000000000001", "gitleaks", "filesystem", "share/it/deploy.ps1", 3,
+    candidate = Candidate("0000000000000001", "betterleaks", "filesystem", "share/it/deploy.ps1", 3,
                           "password-assignment", match, f"password = {match}")
     scan = workspace.ScanInfo(
         path=None, location="/mnt/share", source_id="s1", source_name="IT share", type="folder",

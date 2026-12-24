@@ -24,10 +24,10 @@ def test_prefilter_sweep_refuses_zero_seeds():
         main(["prefilter-sweep", "--seeds", "0"])
 
 
-def test_scan_without_gitleaks_fails_with_a_message(tmp_path, monkeypatch, capsys):
+def test_scan_without_betterleaks_fails_with_a_message(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("shutil.which", lambda name: None)
     assert main(["scan", str(tmp_path)]) == 1
-    assert "gitleaks not found" in capsys.readouterr().err
+    assert "betterleaks not found" in capsys.readouterr().err
 
 
 def test_review_refuses_a_missing_scan_file(tmp_path):
@@ -36,7 +36,7 @@ def test_review_refuses_a_missing_scan_file(tmp_path):
 
 
 # scan a made-up share, say yes to everything, get the list of what to fix
-@pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks not installed")
+@pytest.mark.skipif(shutil.which("betterleaks") is None, reason="betterleaks not installed")
 def test_scan_then_review_lists_what_to_fix(tmp_path, monkeypatch, capsys, data_folder):
     share = tmp_path / "share"
     share.mkdir()
@@ -59,8 +59,8 @@ def test_scan_then_review_lists_what_to_fix(tmp_path, monkeypatch, capsys, data_
 def test_scan_lists_the_files_it_could_not_read(
     tmp_path, monkeypatch, capsys, make_ole, data_folder
 ):
-    monkeypatch.setattr("secret_triage.scanners.gitleaks.find_binary", lambda: "gitleaks")
-    monkeypatch.setattr("secret_triage.scanners.gitleaks.scan", lambda documents: [])
+    monkeypatch.setattr("secret_triage.scanners.betterleaks.find_binary", lambda: "betterleaks")
+    monkeypatch.setattr("secret_triage.scanners.betterleaks.scan", lambda documents: [])
     share = tmp_path / "share"
     share.mkdir()
     (share / "notes.txt").write_text("rien ici")

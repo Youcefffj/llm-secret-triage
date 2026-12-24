@@ -1,19 +1,23 @@
-"""Run gitleaks over extracted texts and turn what it reports into Candidates.
+"""Run betterleaks over extracted texts and turn what it reports into Candidates.
 
-The candidate's value is gitleaks' `Secret` (the value alone), never its `Match`,
+The candidate's value is betterleaks' `Secret` (the value alone), never its `Match`,
 which carries the label too: the prefilter must not see the label (invariant 3).
 
-gitleaks reads files, so each text is written to a private temporary folder for
-the run, and the folder is deleted as soon as gitleaks is done with it.
+betterleaks reads files, so each text is written to a private temporary folder for
+the run, and the folder is deleted as soon as betterleaks is done with it.
+
+It can also try each key it finds against the key's provider: that is never asked
+for here (invariant 7).
 """
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from .. import config
@@ -22,24 +26,38 @@ from ..models import Candidate
 # chars kept on each side of a finding, so the reviewer sees what the value belongs to
 CONTEXT_CHARS = 100
 
-# the password rules, on top of gitleaks' own (see the file for why)
-_CONFIG = Path(__file__).with_name("gitleaks.toml")
+# the password rules, on top of betterleaks' own (see the file for why)
+_CONFIG = Path(__file__).with_name("betterleaks.toml")
+
+# that file's rules: the value they give has its label and quotes left out
+_OWN_RULES = frozenset(re.findall(r'^id = "([^"]+)"$', _CONFIG.read_text("utf-8"), re.M))
+
+# never --validation, which calls the provider with each key found (invariant 7), nor
+# --unsafe-auto-load-config, which would take the rules from a file in the share
+_FLAGS = (
+    "--config", str(_CONFIG),
+    "--report-format", "json",
+    "--report-path", "-",  # report on stdout: no file of raw values left behind
+    "--exit-code", "0",  # finding something is not a failure
+    "--no-banner",
+    "--log-level", "error",
+)
 
 
-class GitleaksError(RuntimeError):
-    """gitleaks is missing, or it failed."""
+class BetterleaksError(RuntimeError):
+    """betterleaks is missing, or it failed."""
 
 
 def find_binary() -> str:
-    """Where gitleaks is: the copy `secret-triage setup` fetched, else the one on the PATH."""
-    fetched = config.tools_dir() / ("gitleaks.exe" if sys.platform == "win32" else "gitleaks")
+    """Where betterleaks is: the copy `secret-triage setup` fetched, else the one on the PATH."""
+    fetched = config.tools_dir() / ("betterleaks.exe" if sys.platform == "win32" else "betterleaks")
     if fetched.is_file():
         return str(fetched)
-    binary = shutil.which("gitleaks")
+    binary = shutil.which("betterleaks")
     if binary is None:
-        raise GitleaksError(
-            "gitleaks not found: run `secret-triage setup`, or install it from "
-            "https://github.com/gitleaks/gitleaks/releases"
+        raise BetterleaksError(
+            "betterleaks not found: run `secret-triage setup`, or install it from "
+            "https://github.com/betterleaks/betterleaks/releases"
         )
     return binary
 
@@ -48,24 +66,18 @@ def scan(documents: Sequence[tuple[str, str]]) -> list[Candidate]:
     """Every finding in the (path, text) pairs, in path order, one per value and place."""
     binary = find_binary()
     with tempfile.TemporaryDirectory(prefix="secret-triage-") as folder:
-        # named by position, not after the file: gitleaks skips some names (*.pdf, vendor/...)
+        # named by position, not after the file: betterleaks skips some names (*.pdf, vendor/...)
         for index, (_, content) in enumerate(documents):
             (Path(folder) / f"{index}.txt").write_text(content, encoding="utf-8")
         result = subprocess.run(
-            [
-                binary, "dir", folder,
-                "--config", str(_CONFIG),
-                "--report-format", "json",
-                "--report-path", "-",  # report on stdout: no file of raw values left behind
-                "--exit-code", "0",  # finding something is not a failure
-                "--no-banner",
-                "--log-level", "error",
-            ],
+            [binary, "dir", folder, *_FLAGS],
             capture_output=True,
             encoding="utf-8",
         )
     if result.returncode != 0:
-        raise GitleaksError(result.stderr.strip() or f"gitleaks exited with {result.returncode}")
+        raise BetterleaksError(
+            result.stderr.strip() or f"betterleaks exited with {result.returncode}"
+        )
     return parse_report(result.stdout, documents)
 
 
@@ -77,42 +89,34 @@ def scan_git(repo: Path, label: str) -> list[Candidate]:
     it was in that commit.
     """
     result = subprocess.run(
-        [
-            find_binary(), "git", str(repo),
-            "--config", str(_CONFIG),
-            "--log-opts", "--all",  # every branch, not only the checked-out one
-            "--report-format", "json",
-            "--report-path", "-",
-            "--exit-code", "0",
-            "--no-banner",
-            "--log-level", "error",
-        ],
+        # every branch, not only the checked-out one
+        [find_binary(), "git", str(repo), "--log-opts", "--all", *_FLAGS],
         capture_output=True,
         encoding="utf-8",
         errors="replace",
     )
     if result.returncode != 0:
-        raise GitleaksError(result.stderr.strip() or f"gitleaks exited with {result.returncode}")
-    candidates: dict[tuple[str, int, str], Candidate] = {}
+        raise BetterleaksError(
+            result.stderr.strip() or f"betterleaks exited with {result.returncode}"
+        )
+    found = []
     for finding in json.loads(result.stdout or "[]"):
         commit, file = finding.get("Commit", ""), finding["File"]
         path = f"{label}/{file}@{commit[:8]}"
         line, secret = finding["StartLine"], finding["Secret"]
-        if (path, line, secret) in candidates:
-            continue
         content = _at_commit(repo, commit, file)
         context = _context(content, _line_starts(content), line, secret) if content else None
-        candidates[path, line, secret] = Candidate(
+        found.append(Candidate(
             id=hashlib.sha256(f"{path}:{line}:{secret}".encode()).hexdigest()[:16],
-            detector="gitleaks",
+            detector="betterleaks",
             source="git",
             path=path,
             line=line,
             rule=finding["RuleID"],
             match=secret,
             context=context if context is not None else finding["Match"],
-        )
-    return sorted(candidates.values(), key=lambda candidate: (candidate.path, candidate.line))
+        ))
+    return _one_each(found)
 
 
 def _at_commit(repo: Path, commit: str, file: str) -> str:
@@ -128,31 +132,54 @@ def _at_commit(repo: Path, commit: str, file: str) -> str:
 
 
 def parse_report(report: str, documents: Sequence[tuple[str, str]]) -> list[Candidate]:
-    """Turn gitleaks' JSON report on `documents`, written as <index>.txt, into Candidates."""
-    candidates: dict[tuple[str, int, str], Candidate] = {}
+    """Turn betterleaks' JSON report on `documents`, written as <index>.txt, into Candidates."""
+    found = []
     line_starts: dict[int, list[int]] = {}
     for finding in json.loads(report):
         index = int(Path(finding["File"]).stem)
         path, content = documents[index]
         line, secret = finding["StartLine"], finding["Secret"]
-        # two rules on the same value at the same place: one thing to review
-        if (path, line, secret) in candidates:
-            continue
         if index not in line_starts:
             line_starts[index] = _line_starts(content)
         context = _context(content, line_starts[index], line, secret)
-        candidates[path, line, secret] = Candidate(
+        found.append(Candidate(
             id=hashlib.sha256(f"{path}:{line}:{secret}".encode()).hexdigest()[:16],
-            detector="gitleaks",
+            detector="betterleaks",
             source="filesystem",
             path=path,
             line=line,
             rule=finding["RuleID"],
             match=secret,
             context=context if context is not None else finding["Match"],
-        )
-    # gitleaks reports in whatever order its workers finish
-    return sorted(candidates.values(), key=lambda candidate: (candidate.path, candidate.line))
+        ))
+    return _one_each(found)
+
+
+def _rank(rule: str) -> int:
+    """Of two rules on one value, the lower is kept: ours, a key's own format, a generic one."""
+    if rule in _OWN_RULES:
+        return 0
+    return 2 if rule.startswith("generic-") else 1
+
+
+def _one_each(found: Iterable[Candidate]) -> list[Candidate]:
+    """One finding per value and place, in path order.
+
+    Two rules on the same line whose values hold one another saw the same thing:
+    the password rule's Welcome3! and the generic rule's “Welcome3!” are one thing
+    to review, and the better rule's value is kept.
+    """
+    kept: dict[tuple[str, int], list[Candidate]] = {}
+    for candidate in sorted(found, key=lambda c: (_rank(c.rule), len(c.match))):
+        here = kept.setdefault((candidate.path, candidate.line), [])
+        value = candidate.match
+        if not any(value in other.match or other.match in value for other in here):
+            here.append(candidate)
+    # betterleaks reports in whatever order its workers finish
+    return sorted(
+        (candidate for here in kept.values() for candidate in here),
+        key=lambda candidate: (candidate.path, candidate.line),
+    )
 
 
 def _line_starts(content: str) -> list[int]:
@@ -168,7 +195,7 @@ def _context(content: str, starts: list[int], line: int, secret: str) -> str | N
     """CONTEXT_CHARS before the value on `line` (1-based), the value, CONTEXT_CHARS after."""
     offset = starts[min(line, len(starts)) - 1]
     at = content.find(secret, offset)
-    if at < 0:  # gitleaks counted lines differently: take the first one in the text
+    if at < 0:  # betterleaks counted lines differently: take the first one in the text
         at = content.find(secret)
     if at < 0:
         return None

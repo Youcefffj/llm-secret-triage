@@ -1,4 +1,4 @@
-# gitleaks' own rules look for high-entropy keys. On a file share the usual leak
+# betterleaks' own rules look for high-entropy keys. On a file share the usual leak
 # is a human password written next to its label, said in a sentence, or put
 # inside a URL, which they miss: this file adds a rule for each on top of the defaults.
 #

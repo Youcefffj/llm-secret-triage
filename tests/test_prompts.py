@@ -9,7 +9,7 @@ from secret_triage.models import Candidate
 def candidate(match: str) -> Candidate:
     return Candidate(
         id="0123456789abcdef",
-        detector="gitleaks",
+        detector="betterleaks",
         source="filesystem",
         path="share/it/deploy.ps1",
         line=3,

@@ -7,22 +7,22 @@ import zipfile
 import pytest
 
 from secret_triage import doctor
-from secret_triage.scanners import gitleaks
+from secret_triage.scanners import betterleaks
 
 
 def by_name(checks):
     return {check.name: check for check in checks}
 
 
-def test_a_machine_without_gitleaks_is_not_ready(monkeypatch):
+def test_a_machine_without_betterleaks_is_not_ready(monkeypatch):
     def missing():
-        raise gitleaks.GitleaksError("gitleaks not found")
+        raise betterleaks.BetterleaksError("betterleaks not found")
 
-    monkeypatch.setattr(gitleaks, "find_binary", missing)
+    monkeypatch.setattr(betterleaks, "find_binary", missing)
     found = by_name(doctor.checks("http://127.0.0.1:9/v1"))
 
-    assert (found["gitleaks"].ok, found["gitleaks"].required) == (False, True)
-    assert "setup" in found["gitleaks"].fix
+    assert (found["betterleaks"].ok, found["betterleaks"].required) == (False, True)
+    assert "setup" in found["betterleaks"].fix
     assert found["data"].ok
     # no model server: a warning, not a blocker
     assert (found["model-server"].ok, found["model-server"].required) == (False, False)
@@ -80,7 +80,7 @@ def release(monkeypatch):
         served["archive"] = archive
         monkeypatch.setattr(doctor, "target", lambda: (system, arch))
         monkeypatch.setitem(
-            doctor._GITLEAKS_SHA256, (system, arch), hashlib.sha256(archive).hexdigest()
+            doctor._BETTERLEAKS_SHA256, (system, arch), hashlib.sha256(archive).hexdigest()
         )
 
     def urlopen(url, timeout):
@@ -91,47 +91,47 @@ def release(monkeypatch):
     return serve, served
 
 
-def test_gitleaks_is_installed_from_its_checked_archive(release, data_folder):
+def test_betterleaks_is_installed_from_its_checked_archive(release, data_folder):
     serve, served = release
-    serve("linux", "x64", tar_gz("gitleaks", b"#!/bin/sh\necho 8.30.1\n"))
+    serve("linux", "x64", tar_gz("betterleaks", b"#!/bin/sh\necho 1.10.1\n"))
 
-    installed = doctor.install_gitleaks()
+    installed = doctor.install_betterleaks()
 
-    assert served["url"].endswith("/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz")
-    assert installed == data_folder / "bin" / "gitleaks"
-    assert installed.read_bytes() == b"#!/bin/sh\necho 8.30.1\n"
+    assert served["url"].endswith("/v1.10.1/betterleaks_1.10.1_linux_x64.tar.gz")
+    assert installed == data_folder / "bin" / "betterleaks"
+    assert installed.read_bytes() == b"#!/bin/sh\necho 1.10.1\n"
     if sys.platform != "win32":
         assert installed.stat().st_mode & 0o111  # executable
 
 
 def test_on_windows_the_exe_comes_out_of_the_zip(release, data_folder):
     serve, served = release
-    serve("windows", "x64", zip_of("gitleaks.exe", b"MZ fake"))
+    serve("windows", "x64", zip_of("betterleaks.exe", b"MZ fake"))
 
-    installed = doctor.install_gitleaks()
+    installed = doctor.install_betterleaks()
 
-    assert served["url"].endswith("gitleaks_8.30.1_windows_x64.zip")
-    assert installed == data_folder / "bin" / "gitleaks.exe"
+    assert served["url"].endswith("betterleaks_1.10.1_windows_x64.zip")
+    assert installed == data_folder / "bin" / "betterleaks.exe"
 
 
 def test_an_archive_that_does_not_match_its_checksum_is_refused(release, data_folder, monkeypatch):
     serve, _ = release
-    serve("linux", "x64", tar_gz("gitleaks", b"genuine"))
-    monkeypatch.setitem(doctor._GITLEAKS_SHA256, ("linux", "x64"), "0" * 64)
+    serve("linux", "x64", tar_gz("betterleaks", b"genuine"))
+    monkeypatch.setitem(doctor._BETTERLEAKS_SHA256, ("linux", "x64"), "0" * 64)
 
     with pytest.raises(doctor.SetupError, match="does not match"):
-        doctor.install_gitleaks()
-    assert not (data_folder / "bin" / "gitleaks").exists()
+        doctor.install_betterleaks()
+    assert not (data_folder / "bin" / "betterleaks").exists()
 
 
 def test_a_system_without_a_known_build_says_so(monkeypatch):
     monkeypatch.setattr(doctor, "target", lambda: ("freebsd", "x64"))
     with pytest.raises(doctor.SetupError, match="by hand"):
-        doctor.install_gitleaks()
+        doctor.install_betterleaks()
 
 
-def test_the_fetched_gitleaks_comes_before_the_one_on_the_path(data_folder):
-    name = "gitleaks.exe" if sys.platform == "win32" else "gitleaks"
+def test_the_fetched_betterleaks_comes_before_the_one_on_the_path(data_folder):
+    name = "betterleaks.exe" if sys.platform == "win32" else "betterleaks"
     (data_folder / "bin").mkdir(parents=True)
     (data_folder / "bin" / name).write_bytes(b"x")
-    assert gitleaks.find_binary() == str(data_folder / "bin" / name)
+    assert betterleaks.find_binary() == str(data_folder / "bin" / name)

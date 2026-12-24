@@ -45,13 +45,13 @@ uv tool install git+https://github.com/Youcefffj/llm-secret-triage
 
 `uv tool upgrade llm-secret-triage` updates it later.
 
-**3. gitleaks**, the scanner underneath:
+**3. Betterleaks**, the scanner underneath (by the author of gitleaks, which it replaces):
 
 ```bash
 $ secret-triage setup
-fetching gitleaks 8.30.1 for darwin/arm64...
-checked against its pinned SHA-256, installed: ~/Library/Application Support/secret-triage/bin/gitleaks
-ok  gitleaks      8.30.1 (~/Library/Application Support/secret-triage/bin/gitleaks)
+fetching betterleaks 1.10.1 for darwin/arm64...
+checked against its pinned SHA-256, installed: ~/Library/Application Support/secret-triage/bin/betterleaks
+ok  betterleaks   1.10.1 (~/Library/Application Support/secret-triage/bin/betterleaks)
 ok  data          ~/Library/Application Support/secret-triage
 ok  model-server  google/gemma-4-12b-qat
 ok  model         google/gemma-4-12b-qat
@@ -61,9 +61,9 @@ ok  codex         ~/.local/bin/codex
 ready. data folder: ~/Library/Application Support/secret-triage
 ```
 
-`setup` downloads gitleaks from its official GitHub release, and installs it only
+`setup` downloads betterleaks from its official GitHub release, and installs it only
 if the archive matches the SHA-256 pinned in the code. Then it checks the rest;
-`secret-triage doctor` runs the same checks at any time. Only gitleaks and the
+`secret-triage doctor` runs the same checks at any time. Only betterleaks and the
 data folder are required. A model is needed to triage, and only to triage:
 
 - **a local model**: [LM Studio](https://lmstudio.ai) with its server started
@@ -136,7 +136,7 @@ the user's own, readable by that account only, never to the current folder:
 | Linux | `~/.local/share/secret-triage` (or `$XDG_DATA_HOME`) |
 
 `SECRET_TRIAGE_DATA_DIR` puts it elsewhere. Inside: `scans/`, `runs/`, `corpus/`,
-and `bin/` for gitleaks.
+and `bin/` for betterleaks.
 
 ## Scan a folder, on the command line
 
@@ -172,7 +172,7 @@ A table (Word, Excel, OpenDocument, CSV) comes out row by row, then each row
 again cell by cell under its column name: a password in a column headed
 *Mot de passe* reads `Mot de passe: …`, like one written by hand.
 
-gitleaks runs over that text with its own rules plus three: a password next to
+betterleaks runs over that text with its own rules plus three: a password next to
 its label (`password=`, `pwd:`, `mot de passe :`, `Mot de passe du réseau invité :`,
 `Password | …` in a table, Word's `« … »` and `“…”` quotes left out), a password
 said in a sentence (`le mot de passe provisoire est …`, `the NAS password is …`,
@@ -190,7 +190,7 @@ encrypted PDFs and zip entries, PDFs without a text layer
 binaries.
 
 The scan file holds the raw values: it stays in the data folder. The text goes
-to gitleaks through a private temporary folder, deleted after each batch.
+to betterleaks through a private temporary folder, deleted after each batch.
 
 ```bash
 $ secret-triage review ~/Library/Application\ Support/secret-triage/scans/share-20261013-232532.jsonl
@@ -417,7 +417,7 @@ uv run ruff check .
 ```
 
 From a clone, the commands run as `uv run secret-triage …`. The CI runs the tests
-on Windows, macOS and Linux, Python 3.10 and 3.13, with gitleaks fetched by
+on Windows, macOS and Linux, Python 3.10 and 3.13, with betterleaks fetched by
 `secret-triage setup` as a user would.
 
 ## Security
@@ -435,7 +435,7 @@ on Windows, macOS and Linux, Python 3.10 and 3.13, with gitleaks fetched by
   TLS certificates are always checked (`SSL_CERT_FILE` for a company authority).
 - **Raw values stay on the machine unless you choose otherwise.** `scan`,
   `review` and `ui` talk to nothing beyond it but the sources they read, and
-  `setup` downloads gitleaks, nothing else. `triage` sends what the chosen
+  `setup` downloads betterleaks, nothing else. `triage` sends what the chosen
   exposure allows: to a local model, everything by default; to an API or a
   subscription, by default nothing that could be a secret. Each run records the
   exposure it ran with. The CLIs get the prompt through their standard input:

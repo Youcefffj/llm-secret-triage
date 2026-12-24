@@ -3,15 +3,15 @@ import shutil
 
 import pytest
 
-from secret_triage.scanners import gitleaks
+from secret_triage.scanners import betterleaks
 
 # the real binary is optional: everything but the last tests runs on a hand-made report
-needs_gitleaks = pytest.mark.skipif(
-    shutil.which("gitleaks") is None, reason="gitleaks not installed"
+needs_betterleaks = pytest.mark.skipif(
+    shutil.which("betterleaks") is None, reason="betterleaks not installed"
 )
 
 
-# one finding as gitleaks reports it on the n-th text, reduced to the fields we read
+# one finding as betterleaks reports it on the n-th text, reduced to the fields we read
 def finding(index, line, secret, rule="password-assignment") -> dict:
     return {
         "File": f"/tmp/secret-triage-x/{index}.txt",
@@ -30,30 +30,30 @@ def test_a_finding_becomes_a_candidate_with_100_chars_on_each_side():
     text = "a" * 300 + "password=Welcome1!" + "b" * 300
     documents = [("share/notes.txt", text)]
 
-    (candidate,) = gitleaks.parse_report(report(finding(0, 1, "Welcome1!")), documents)
+    (candidate,) = betterleaks.parse_report(report(finding(0, 1, "Welcome1!")), documents)
 
     assert (candidate.path, candidate.line, candidate.match) == ("share/notes.txt", 1, "Welcome1!")
     assert candidate.rule == "password-assignment"
-    assert (candidate.detector, candidate.source) == ("gitleaks", "filesystem")
+    assert (candidate.detector, candidate.source) == ("betterleaks", "filesystem")
     assert candidate.label is None
     assert candidate.context == "a" * 91 + "password=Welcome1!" + "b" * 100
 
 
 def test_the_context_stops_at_the_edges_of_the_text():
     documents = [("acces.txt", "password=Welcome1!\nsecond line")]
-    (candidate,) = gitleaks.parse_report(report(finding(0, 1, "Welcome1!")), documents)
+    (candidate,) = betterleaks.parse_report(report(finding(0, 1, "Welcome1!")), documents)
     assert candidate.context == "password=Welcome1!\nsecond line"
 
 
 def test_the_value_is_taken_on_its_own_line_when_it_appears_twice():
     text = "old: Welcome1!\n" + "x" * 200 + "\npassword: Welcome1!\nport: 22"
-    (candidate,) = gitleaks.parse_report(report(finding(0, 3, "Welcome1!")), [("a.txt", text)])
+    (candidate,) = betterleaks.parse_report(report(finding(0, 3, "Welcome1!")), [("a.txt", text)])
     assert candidate.context.endswith("password: Welcome1!\nport: 22")
 
 
 def test_findings_go_back_to_the_file_they_came_from():
     documents = [("share/a.txt", "pwd: Soleil2024"), ("share/b.txt", "pwd: Hiver-2023")]
-    candidates = gitleaks.parse_report(
+    candidates = betterleaks.parse_report(
         report(finding(1, 1, "Hiver-2023"), finding(0, 1, "Soleil2024")), documents
     )
     assert [(c.path, c.match) for c in candidates] == [
@@ -64,7 +64,7 @@ def test_findings_go_back_to_the_file_they_came_from():
 
 def test_two_rules_on_the_same_value_give_one_candidate():
     documents = [(".env", "DB_PASSWORD=Xk9vT2qLm8Rp4Zw7")]
-    candidates = gitleaks.parse_report(
+    candidates = betterleaks.parse_report(
         report(
             finding(0, 1, "Xk9vT2qLm8Rp4Zw7"),
             finding(0, 1, "Xk9vT2qLm8Rp4Zw7", rule="generic-api-key"),
@@ -74,29 +74,63 @@ def test_two_rules_on_the_same_value_give_one_candidate():
     assert len(candidates) == 1
 
 
+def test_of_two_rules_seeing_the_same_password_the_one_without_quotes_is_kept():
+    documents = [("a.txt", "Password: “Welcome3!” and pin: 4826-Alpha")]
+    candidates = betterleaks.parse_report(
+        report(
+            finding(0, 1, "“Welcome3!”", rule="generic-password"),
+            finding(0, 1, "Welcome3!"),
+            finding(0, 1, "4826-Alpha", rule="generic-password"),
+        ),
+        documents,
+    )
+    assert [(c.rule, c.match) for c in candidates] == [
+        ("password-assignment", "Welcome3!"),
+        ("generic-password", "4826-Alpha"),
+    ]
+
+
+def test_betterleaks_is_never_asked_to_try_a_key_nor_to_read_rules_from_the_share(
+    monkeypatch, tmp_path
+):
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        return type("Done", (), {"returncode": 0, "stdout": "[]", "stderr": ""})()
+
+    monkeypatch.setattr(betterleaks, "find_binary", lambda: "betterleaks")
+    monkeypatch.setattr(betterleaks.subprocess, "run", run)
+    betterleaks.scan([("a.txt", "x")])
+    betterleaks.scan_git(tmp_path, "repo")
+    for command in commands:
+        assert not any(arg.startswith(("--validation", "--unsafe")) for arg in command)
+        assert command[command.index("--config") + 1].endswith("betterleaks.toml")
+
+
 def test_a_value_the_text_does_not_hold_falls_back_to_the_match():
-    (candidate,) = gitleaks.parse_report(report(finding(0, 4, "Welcome1!")), [("a.txt", "")])
+    (candidate,) = betterleaks.parse_report(report(finding(0, 4, "Welcome1!")), [("a.txt", "")])
     assert candidate.context == "password=Welcome1!"
 
 
 def test_an_empty_report_gives_nothing():
-    assert gitleaks.parse_report("[]", []) == []
+    assert betterleaks.parse_report("[]", []) == []
 
 
-def test_a_missing_gitleaks_says_where_to_get_it(monkeypatch):
-    monkeypatch.setattr(gitleaks.shutil, "which", lambda name: None)
-    with pytest.raises(gitleaks.GitleaksError, match="releases"):
-        gitleaks.scan([("a.txt", "password=Welcome1!")])
+def test_a_missing_betterleaks_says_where_to_get_it(monkeypatch):
+    monkeypatch.setattr(betterleaks.shutil, "which", lambda name: None)
+    with pytest.raises(betterleaks.BetterleaksError, match="releases"):
+        betterleaks.scan([("a.txt", "password=Welcome1!")])
 
 
 def found(*texts: str) -> set[str]:
     documents = [(f"doc{index}", text) for index, text in enumerate(texts)]
-    return {candidate.match for candidate in gitleaks.scan(documents)}
+    return {candidate.match for candidate in betterleaks.scan(documents)}
 
 
 # made-up passwords, written the way people leave them on a share
-@needs_gitleaks
-def test_gitleaks_finds_the_passwords_people_write_down():
+@needs_betterleaks
+def test_betterleaks_finds_the_passwords_people_write_down():
     assert found(
         '$user = "svc_backup"\n$password = "Welcome1!"\n',
         "DB_PASSWORD=Soleil2024\nSMTP_PASS=Hiver-2023\n",
@@ -108,7 +142,7 @@ def test_gitleaks_finds_the_passwords_people_write_down():
 
 
 # French words between the label and its value, Word's quotes, an arrow for a colon
-@needs_gitleaks
+@needs_betterleaks
 def test_a_label_with_words_quotes_or_an_arrow_is_found():
     assert found(
         "le mot de passe Wi-Fi invité est : Bienvenue-7781\nMot de passe générique : Rentree2024\n",
@@ -119,7 +153,7 @@ def test_a_label_with_words_quotes_or_an_arrow_is_found():
           "Lyon69007", "4826-Alpha", "Welcome6!", "Nantes44"}
 
 
-@needs_gitleaks
+@needs_betterleaks
 def test_a_password_said_in_a_sentence_is_found():
     assert found(
         "Ton mot de passe provisoire est Bienvenue2024 et il faudra le changer.\n",
@@ -129,7 +163,7 @@ def test_a_password_said_in_a_sentence_is_found():
 
 # a sentence about passwords, not giving one; a label whose sentence ended before the
 # colon; "passé", which starts like pass; a comparison
-@needs_gitleaks
+@needs_betterleaks
 def test_sentences_about_passwords_are_left_alone():
     assert found(
         "Le mot de passe est changé tous les mois.\nthe password is stored in the vault\n",
@@ -141,7 +175,7 @@ def test_sentences_about_passwords_are_left_alone():
 
 
 # what a table looks like once extracted: the label and the value in two cells
-@needs_gitleaks
+@needs_betterleaks
 def test_a_password_in_the_next_cell_is_found():
     assert found("Password | Welcome1! | prod\n", "Mot de passe\tSoleil2024\n") == {
         "Welcome1!",
@@ -149,7 +183,7 @@ def test_a_password_in_the_next_cell_is_found():
     }
 
 
-@needs_gitleaks
+@needs_betterleaks
 def test_a_password_inside_a_url_is_found():
     assert found(
         "postgres://admin:Soleil2024@db:5432/app\n",
@@ -158,7 +192,7 @@ def test_a_password_inside_a_url_is_found():
 
 
 # pwd, mdp and pass only count as a label of their own, not inside another word
-@needs_gitleaks
+@needs_betterleaks
 def test_the_rules_leave_lookalikes_alone():
     assert found(
         "bypass = enabled\ncmdpath=/usr/local/bin\ncompass: north-east\n"
@@ -167,9 +201,9 @@ def test_the_rules_leave_lookalikes_alone():
     ) == set()
 
 
-@needs_gitleaks
+@needs_betterleaks
 def test_nothing_is_left_in_the_temporary_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("TMPDIR", str(tmp_path))
-    monkeypatch.setattr(gitleaks.tempfile, "tempdir", None)  # re-read TMPDIR
-    gitleaks.scan([("a.txt", "password=Welcome1!")])
+    monkeypatch.setattr(betterleaks.tempfile, "tempdir", None)  # re-read TMPDIR
+    betterleaks.scan([("a.txt", "password=Welcome1!")])
     assert list(tmp_path.iterdir()) == []

@@ -38,7 +38,7 @@ def corpus_dir() -> Path:
     return data_dir() / "corpus"
 
 
-# programs the tool fetches itself: gitleaks
+# programs the tool fetches itself: betterleaks
 def tools_dir() -> Path:
     return data_dir() / "bin"
 

@@ -22,7 +22,7 @@ from . import (
     workspace,
 )
 from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, Verdict, read_jsonl, write_jsonl
-from .scanners import gitleaks
+from .scanners import betterleaks
 
 
 # runs when you type: secret-triage scan /Volumes/share
@@ -30,7 +30,7 @@ def _scan(args: argparse.Namespace) -> int:
     print(f"scanning {args.folder}...", file=sys.stderr)
     try:
         out, scan = workspace.scan(args.folder, progress=_progress)
-    except gitleaks.GitleaksError as error:
+    except betterleaks.BetterleaksError as error:
         print(f"\nerror: {error}", file=sys.stderr)
         return 1
 
@@ -303,9 +303,9 @@ def _prefilter_sweep(args: argparse.Namespace) -> int:
 
 # runs when you type: secret-triage setup
 def _setup(args: argparse.Namespace) -> int:
-    print(f"fetching gitleaks {doctor.GITLEAKS_VERSION} for {'/'.join(doctor.target())}...")
+    print(f"fetching betterleaks {doctor.BETTERLEAKS_VERSION} for {'/'.join(doctor.target())}...")
     try:
-        installed = doctor.install_gitleaks()
+        installed = doctor.install_betterleaks()
     except doctor.SetupError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -447,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     prefilter_sweep.set_defaults(handler=_prefilter_sweep)
 
     setup = subcommands.add_parser(
-        "setup", help="fetch gitleaks for this system, then check everything else"
+        "setup", help="fetch betterleaks for this system, then check everything else"
     )
     setup.add_argument("--base-url", default=config.LOCAL_BASE_URL, help=argparse.SUPPRESS)
     setup.set_defaults(handler=_setup)

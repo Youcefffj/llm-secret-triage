@@ -1,6 +1,6 @@
-"""Get a machine ready: check what the tool needs, and fetch gitleaks when it's missing.
+"""Get a machine ready: check what the tool needs, and fetch betterleaks when it's missing.
 
-gitleaks is fetched from its official GitHub release, and the archive must match
+betterleaks is fetched from its official GitHub release, and the archive must match
 the SHA-256 written below before anything is unpacked. The checksums are pinned
 here rather than read from the release page: a release swapped after the fact
 would come with matching checksums.
@@ -23,33 +23,33 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import config
-from .scanners import gitleaks
+from .scanners import betterleaks
 
-GITLEAKS_VERSION = "8.30.1"
+BETTERLEAKS_VERSION = "1.10.1"
 
-# from gitleaks_8.30.1_checksums.txt, for the systems the tool runs on
-_GITLEAKS_SHA256 = {
-    ("darwin", "arm64"): "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5",
-    ("darwin", "x64"): "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709",
-    ("linux", "arm64"): "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080",
-    ("linux", "x64"): "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
-    ("windows", "arm64"): "b95f5e4f5c425cedca7ee203d9afd29597e692c4924a12ed42f970537c72cc0f",
-    ("windows", "x64"): "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e",
+# from betterleaks' checksums.txt for 1.10.1, for the systems the tool runs on
+_BETTERLEAKS_SHA256 = {
+    ("darwin", "arm64"): "ca91eb3b006f15478411f235b5e2712fb15cea74f6701ebadc2364efe0af1403",
+    ("darwin", "x64"): "1ae2e3885d161918d8ad2e911e205e73f0d9ffba52c85b38126586c52d355ef4",
+    ("linux", "arm64"): "62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf",
+    ("linux", "x64"): "c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e",
+    ("windows", "arm64"): "f93d26dfc7b939f967c74e3f908b44faec1b1cb6ffb29c75c0a1d7e713ab8f70",
+    ("windows", "x64"): "53d4b37635a999992fb8e1d79f8215279315cbb3b4139314289b69407e79143d",
 }
-_RELEASES = "https://github.com/gitleaks/gitleaks/releases/download"
+_RELEASES = "https://github.com/betterleaks/betterleaks/releases/download"
 
 
 class SetupError(RuntimeError):
-    """gitleaks could not be fetched, or what came back is not what was expected."""
+    """betterleaks could not be fetched, or what came back is not what was expected."""
 
 
 @dataclass(frozen=True)
 class Check:
     """One thing the tool needs, and whether this machine has it."""
 
-    name: str        # gitleaks, data, model-server, model, claude, codex
+    name: str        # betterleaks, data, model-server, model, claude, codex
     ok: bool
-    required: bool   # gitleaks and the data folder are. a model is needed only to triage
+    required: bool   # betterleaks and the data folder are. a model is needed only to triage
     detail: str      # what was found: a version, a path, an error
     fix: str         # what to do about it, when not ok
 
@@ -58,7 +58,7 @@ def checks(base_url: str = config.LOCAL_BASE_URL, model: str | None = None) -> l
     """Everything the tool can use on this machine, in the order a user sets it up."""
     model = model or config.DEFAULT_MODELS["local"]
     server, served = _model_server(base_url)
-    found = [_gitleaks(), _data(), server]
+    found = [_betterleaks(), _data(), server]
     found.append(
         Check(
             "model",
@@ -92,15 +92,15 @@ def checks(base_url: str = config.LOCAL_BASE_URL, model: str | None = None) -> l
     return found
 
 
-def _gitleaks() -> Check:
+def _betterleaks() -> Check:
     try:
-        binary = gitleaks.find_binary()
+        binary = betterleaks.find_binary()
         version = subprocess.run(
             [binary, "version"], capture_output=True, encoding="utf-8", timeout=30
         ).stdout.strip()
-    except (gitleaks.GitleaksError, OSError, subprocess.SubprocessError) as error:
-        return Check("gitleaks", False, True, str(error), "run `secret-triage setup`")
-    return Check("gitleaks", True, True, f"{version} ({binary})", "")
+    except (betterleaks.BetterleaksError, OSError, subprocess.SubprocessError) as error:
+        return Check("betterleaks", False, True, str(error), "run `secret-triage setup`")
+    return Check("betterleaks", True, True, f"{version} ({binary})", "")
 
 
 def _data() -> Check:
@@ -141,22 +141,22 @@ def _model_server(base_url: str) -> tuple[Check, list[str]]:
 
 
 def target() -> tuple[str, str]:
-    """(system, architecture) as gitleaks names its release archives."""
+    """(system, architecture) as betterleaks names its release archives."""
     system = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, "linux")
     machine = platform.machine().lower()
     arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
     return system, arch
 
 
-def install_gitleaks() -> Path:
-    """Fetch gitleaks into the tool's own folder, checked against its pinned SHA-256."""
+def install_betterleaks() -> Path:
+    """Fetch betterleaks into the tool's own folder, checked against its pinned SHA-256."""
     system, arch = target()
-    expected = _GITLEAKS_SHA256.get((system, arch))
+    expected = _BETTERLEAKS_SHA256.get((system, arch))
     if expected is None:
-        raise SetupError(f"no gitleaks build known for {system}/{arch}: install it by hand")
+        raise SetupError(f"no betterleaks build known for {system}/{arch}: install it by hand")
     extension = "zip" if system == "windows" else "tar.gz"
-    name = f"gitleaks_{GITLEAKS_VERSION}_{system}_{arch}.{extension}"
-    url = f"{_RELEASES}/v{GITLEAKS_VERSION}/{name}"
+    name = f"betterleaks_{BETTERLEAKS_VERSION}_{system}_{arch}.{extension}"
+    url = f"{_RELEASES}/v{BETTERLEAKS_VERSION}/{name}"
     try:
         with urllib.request.urlopen(url, timeout=120) as response:
             archive = response.read()
@@ -166,7 +166,7 @@ def install_gitleaks() -> Path:
     if actual != expected:
         raise SetupError(f"{name} does not match its pinned SHA-256 ({actual}): not installed")
 
-    executable = "gitleaks.exe" if system == "windows" else "gitleaks"
+    executable = "betterleaks.exe" if system == "windows" else "betterleaks"
     # only the one file is read out of the archive, written under a name chosen here
     if extension == "zip":
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:

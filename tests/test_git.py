@@ -14,9 +14,9 @@ from secret_triage.models import read_jsonl
 from secret_triage.sources import bitbucket, web
 from secret_triage.sources import git as git_source
 
-needs_git_and_gitleaks = pytest.mark.skipif(
-    shutil.which("git") is None or shutil.which("gitleaks") is None,
-    reason="git and gitleaks are needed",
+needs_git_and_betterleaks = pytest.mark.skipif(
+    shutil.which("git") is None or shutil.which("betterleaks") is None,
+    reason="git and betterleaks are needed",
 )
 
 
@@ -104,13 +104,13 @@ def repo(tmp_path):
     return repo
 
 
-@needs_git_and_gitleaks
+@needs_git_and_betterleaks
 def test_a_local_repository_answers_its_check(repo, tmp_path):
     assert git_source.check(str(repo), "", None) == git_source.Reach(True, "ok", "2")
     assert git_source.check(str(tmp_path / "nowhere"), "", None).reason == "missing"
 
 
-@needs_git_and_gitleaks
+@needs_git_and_betterleaks
 def test_the_whole_history_and_the_documents_are_read(repo, tmp_path, monkeypatch):
     clones = tmp_path / "clones"
     clones.mkdir()

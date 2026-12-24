@@ -1,6 +1,6 @@
-"""The scan, file by file: open it, extract its text, run gitleaks over it, keep the findings.
+"""The scan, file by file: open it, extract its text, run betterleaks over it, keep the findings.
 
-A file's text is held in memory until its batch goes through gitleaks, then
+A file's text is held in memory until its batch goes through betterleaks, then
 dropped. Nothing of a file survives the scan but its findings, and its path in
 the list of files that could not be read.
 """
@@ -12,13 +12,13 @@ from functools import partial
 
 from . import extract
 from .models import Candidate
-from .scanners import gitleaks
+from .scanners import betterleaks
 from .sources import SourceFile
 
 # a share also holds videos and disk images. nobody types a password into those
 MAX_FILE_BYTES = 50 * 1024 * 1024
 
-# gitleaks costs about 0.2 s to start: one run per file would take hours on a big share
+# betterleaks costs about 0.2 s to start: one run per file would take hours on a big share
 _BATCH_FILES = 500
 _BATCH_CHARS = 64 * 1024 * 1024
 
@@ -40,13 +40,13 @@ class Unread:
 @dataclass(frozen=True)
 class Scan:
     candidates: list[Candidate]
-    read: int               # files whose text went through gitleaks
+    read: int               # files whose text went through betterleaks
     unread: list[Unread]
 
 
 def run(files: Iterable[SourceFile], progress: Callable[[int], None] = lambda done: None) -> Scan:
     """Scan every file, the ones inside .zip archives included."""
-    gitleaks.find_binary()  # missing gitleaks: say so now, not after the first 500 files
+    betterleaks.find_binary()  # missing betterleaks: say so now, not after the first 500 files
     candidates: list[Candidate] = []
     unread: list[Unread] = []
     batch: list[tuple[str, str]] = []
@@ -60,10 +60,10 @@ def run(files: Iterable[SourceFile], progress: Callable[[int], None] = lambda do
         batch.append(outcome)
         chars += len(outcome[1])
         if len(batch) >= _BATCH_FILES or chars >= _BATCH_CHARS:
-            candidates += gitleaks.scan(batch)
+            candidates += betterleaks.scan(batch)
             batch, chars = [], 0
     if batch:
-        candidates += gitleaks.scan(batch)
+        candidates += betterleaks.scan(batch)
     candidates.sort(key=lambda candidate: (candidate.path, candidate.line))
     return Scan(candidates, read, unread)
 

@@ -6,11 +6,11 @@ from functools import partial
 import pytest
 
 from secret_triage import extract, pipeline
-from secret_triage.scanners import gitleaks
+from secret_triage.scanners import betterleaks
 from secret_triage.sources import SourceFile, folder
 
-needs_gitleaks = pytest.mark.skipif(
-    shutil.which("gitleaks") is None, reason="gitleaks not installed"
+needs_betterleaks = pytest.mark.skipif(
+    shutil.which("betterleaks") is None, reason="betterleaks not installed"
 )
 
 
@@ -26,7 +26,7 @@ def in_memory(path: str, data: bytes) -> SourceFile:
     return SourceFile(path, len(data), partial(io.BytesIO, data))
 
 
-def test_files_that_read_are_scanned_the_others_listed(tmp_path, fake_gitleaks, make_ole):
+def test_files_that_read_are_scanned_the_others_listed(tmp_path, fake_betterleaks, make_ole):
     (tmp_path / "acces.txt").write_text("password: Welcome1!")
     (tmp_path / "vide.txt").write_text("")
     (tmp_path / "photo.jpg").write_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF")
@@ -46,7 +46,7 @@ def test_files_that_read_are_scanned_the_others_listed(tmp_path, fake_gitleaks, 
     assert damaged.detail.startswith("BadZipFile")
 
 
-def test_a_file_too_large_is_never_opened(fake_gitleaks):
+def test_a_file_too_large_is_never_opened(fake_betterleaks):
     def explode():
         raise AssertionError("opened")
 
@@ -55,7 +55,7 @@ def test_a_file_too_large_is_never_opened(fake_gitleaks):
     assert [(u.path, u.reason) for u in scan.unread] == [("share/backup.vhdx", pipeline.TOO_LARGE)]
 
 
-def test_a_file_that_cannot_be_opened_says_why(fake_gitleaks):
+def test_a_file_that_cannot_be_opened_says_why(fake_betterleaks):
     def denied():
         raise PermissionError(13, "Permission denied")
 
@@ -64,7 +64,7 @@ def test_a_file_that_cannot_be_opened_says_why(fake_gitleaks):
     assert (unread.reason, unread.detail) == (pipeline.CANNOT_OPEN, "Permission denied")
 
 
-def test_a_zip_is_read_like_a_folder_nested_ones_too(fake_gitleaks):
+def test_a_zip_is_read_like_a_folder_nested_ones_too(fake_betterleaks):
     inner = zipped({"deploy.ps1": b'$password = "Welcome1!"'})
     outer = zipped({"it/": b"", "it/old.zip": inner, "it/notes.txt": b"rien"})
 
@@ -75,7 +75,7 @@ def test_a_zip_is_read_like_a_folder_nested_ones_too(fake_gitleaks):
     assert scan.unread == []
 
 
-def test_an_encrypted_member_is_listed_not_read(fake_gitleaks):
+def test_an_encrypted_member_is_listed_not_read(fake_betterleaks):
     data = bytearray(zipped({"secret.txt": b"password: Welcome1!"}))
     central = data.index(b"PK\x01\x02")
     data[central + 8] |= 0x1  # the "encrypted" bit, as a zip made with a password has it
@@ -87,7 +87,7 @@ def test_an_encrypted_member_is_listed_not_read(fake_gitleaks):
     ]
 
 
-def test_a_broken_zip_is_listed_and_the_scan_goes_on(fake_gitleaks):
+def test_a_broken_zip_is_listed_and_the_scan_goes_on(fake_betterleaks):
     scan = pipeline.run(
         [in_memory("share/broken.zip", b"PK nope"), in_memory("share/a.txt", b"Welcome1!")]
     )
@@ -95,36 +95,36 @@ def test_a_broken_zip_is_listed_and_the_scan_goes_on(fake_gitleaks):
     assert [c.path for c in scan.candidates] == ["share/a.txt"]
 
 
-def test_texts_go_to_gitleaks_in_batches(monkeypatch, fake_gitleaks):
+def test_texts_go_to_betterleaks_in_batches(monkeypatch, fake_betterleaks):
     monkeypatch.setattr(pipeline, "_BATCH_FILES", 2)
     files = [in_memory(f"share/{name}.txt", b"Welcome1!") for name in "edcba"]
 
     scan = pipeline.run(files)
 
-    assert [len(batch) for batch in fake_gitleaks] == [2, 2, 1]
+    assert [len(batch) for batch in fake_betterleaks] == [2, 2, 1]
     # found batch by batch, handed back in path order
     assert [c.path for c in scan.candidates] == [f"share/{name}.txt" for name in "abcde"]
 
 
-def test_progress_counts_every_file_zip_members_included(fake_gitleaks):
+def test_progress_counts_every_file_zip_members_included(fake_betterleaks):
     seen = []
     archive = zipped({"a.txt": b"x", "b.txt": b"y"})
     pipeline.run([in_memory("pack.zip", archive), in_memory("c.txt", b"z")], progress=seen.append)
     assert seen == [1, 2, 3]
 
 
-def test_no_gitleaks_stops_the_scan_before_it_reads_anything(monkeypatch):
+def test_no_betterleaks_stops_the_scan_before_it_reads_anything(monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)
 
     def explode():
         raise AssertionError("opened")
 
-    with pytest.raises(gitleaks.GitleaksError, match="releases"):
+    with pytest.raises(betterleaks.BetterleaksError, match="releases"):
         pipeline.run([SourceFile("share/a.txt", 1, explode)])
 
 
-# the real thing: Office files and a zip, through the real gitleaks
-@needs_gitleaks
+# the real thing: Office files and a zip, through the real betterleaks
+@needs_betterleaks
 def test_passwords_inside_documents_are_found(tmp_path):
     cell = "<w:tc><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:tc>"
     cells = "".join(

@@ -20,7 +20,7 @@ from secret_triage.models import (
 def make_candidate(**overrides) -> Candidate:
     fields = {
         "id": "0123456789abcdef",
-        "detector": "gitleaks",
+        "detector": "betterleaks",
         "source": "git",
         "path": "config/settings.py",
         "line": 42,

@@ -11,7 +11,7 @@ export const ARTICLES = [
         ["h", "1. Install"],
         ["p", "On Windows, macOS or Linux, install **uv** once, then the tool:"],
         ["code", "uv tool install git+https://github.com/Youcefffj/llm-secret-triage\nsecret-triage setup"],
-        ["p", "`setup` downloads gitleaks, the scanner underneath, checks it against its pinned SHA-256, and checks the rest of the machine. Everything it reports is also on the **Settings** page."],
+        ["p", "`setup` downloads betterleaks, the scanner underneath, checks it against its pinned SHA-256, and checks the rest of the machine. Everything it reports is also on the **Settings** page."],
         ["h", "2. Open the application"],
         ["code", "secret-triage ui"],
         ["p", "The browser opens on this application. It is served by your machine, for your machine only: nobody else on the network can reach it."],
@@ -30,7 +30,7 @@ export const ARTICLES = [
         ["h", "1. Installer"],
         ["p", "Sous Windows, macOS ou Linux, installez **uv** une fois, puis l'outil :"],
         ["code", "uv tool install git+https://github.com/Youcefffj/llm-secret-triage\nsecret-triage setup"],
-        ["p", "`setup` télécharge gitleaks, le scanner utilisé dessous, vérifie son empreinte SHA-256 figée dans le code, puis contrôle le reste du poste. Tout ce qu'il signale se retrouve aussi dans la page **Réglages**."],
+        ["p", "`setup` télécharge betterleaks, le scanner utilisé dessous, vérifie son empreinte SHA-256 figée dans le code, puis contrôle le reste du poste. Tout ce qu'il signale se retrouve aussi dans la page **Réglages**."],
         ["h", "2. Ouvrir l'application"],
         ["code", "secret-triage ui"],
         ["p", "Le navigateur s'ouvre sur cette application. Elle est servie par votre poste, pour votre poste seulement : personne d'autre sur le réseau ne peut l'atteindre."],
@@ -361,12 +361,12 @@ export const ARTICLES = [
       blocks: [
         ["ol", [
           "**Read.** Each file of the source is opened once and its text extracted: Office, PDF, Outlook, zip included. Tables come out row by row and cell by cell under their column name, so `Password: …` reads the same in a spreadsheet as in a note.",
-          "**Scan.** gitleaks runs over that text with its ~200 rules for keys and tokens, plus three of this tool: a password next to its label (`password=`, `mot de passe :`, `Password | …`), a password said in a sentence (`the password is …`, `le mot de passe provisoire est …`), and a password inside a URL (`postgres://user:…@host`).",
+          "**Scan.** betterleaks runs over that text with its ~200 rules for keys and tokens, plus three of this tool: a password next to its label (`password=`, `mot de passe :`, `Password | …`), a password said in a sentence (`the password is …`, `le mot de passe provisoire est …`), and a password inside a URL (`postgres://user:…@host`).",
           "**Prefilter.** Values that can't be a credential are set aside, from the value alone: templates, placeholder words, too few distinct characters.",
           "**Triage.** A model reads each remaining finding with the 100 characters around it and answers in a fixed format: verdict, confidence, reason. An answer that doesn't fit is kept as unusable, never guessed.",
           "**Review.** You decide; your decisions follow the finding from one scan to the next.",
         ]],
-        ["p", "The text of a file lives in memory until gitleaks has read it, then is dropped. Nothing of a file is kept but its findings."],
+        ["p", "The text of a file lives in memory until betterleaks has read it, then is dropped. Nothing of a file is kept but its findings."],
       ],
     },
     fr: {
@@ -374,12 +374,12 @@ export const ARTICLES = [
       blocks: [
         ["ol", [
           "**Lire.** Chaque fichier de la source est ouvert une fois et son texte extrait : Office, PDF, Outlook, zip compris. Les tableaux sortent ligne par ligne et cellule par cellule sous le nom de leur colonne : `Mot de passe : …` se lit pareil dans un tableur que dans une note.",
-          "**Scanner.** gitleaks passe sur ce texte avec ses quelque 200 règles de clés et de jetons, plus trois de cet outil : un mot de passe à côté de son libellé (`password=`, `mot de passe :`, `Password | …`), un mot de passe donné dans une phrase (`le mot de passe provisoire est …`, `the password is …`), et un mot de passe dans une URL (`postgres://user:…@hote`).",
+          "**Scanner.** betterleaks passe sur ce texte avec ses quelque 200 règles de clés et de jetons, plus trois de cet outil : un mot de passe à côté de son libellé (`password=`, `mot de passe :`, `Password | …`), un mot de passe donné dans une phrase (`le mot de passe provisoire est …`, `the password is …`), et un mot de passe dans une URL (`postgres://user:…@hote`).",
           "**Préfiltrer.** Les valeurs qui ne peuvent pas être un identifiant sont écartées, sur la valeur seule : modèles de configuration, mots d'exemple, trop peu de caractères différents.",
           "**Trier.** Un modèle lit chaque trouvaille restante avec les 100 caractères autour d'elle et répond dans un format fixe : verdict, confiance, raison. Une réponse hors format est gardée comme inexploitable, jamais devinée.",
           "**Relire.** Vous décidez ; vos décisions suivent la trouvaille d'un scan à l'autre.",
         ]],
-        ["p", "Le texte d'un fichier reste en mémoire le temps que gitleaks le lise, puis il est oublié. Rien d'un fichier n'est gardé, sauf ses trouvailles."],
+        ["p", "Le texte d'un fichier reste en mémoire le temps que betterleaks le lise, puis il est oublié. Rien d'un fichier n'est gardé, sauf ses trouvailles."],
       ],
     },
   },
@@ -424,7 +424,7 @@ export const ARTICLES = [
         ["p", "Everything the application does is also a command, for a scheduled task or a script."],
         ["table", ["Command", "What it does"], [
           ["`secret-triage ui`", "opens this application"],
-          ["`secret-triage setup`", "fetches gitleaks and checks the machine"],
+          ["`secret-triage setup`", "fetches betterleaks and checks the machine"],
           ["`secret-triage doctor`", "checks the machine"],
           ["`secret-triage scan <folder>`", "scans a folder, prints the scan file"],
           ["`secret-triage triage <scan>`", "asks a model about a scan (`--provider`, `--model`, `--limit`)"],
@@ -441,7 +441,7 @@ export const ARTICLES = [
         ["p", "Tout ce que fait l'application existe aussi en commande, pour une tâche planifiée ou un script."],
         ["table", ["Commande", "Ce qu'elle fait"], [
           ["`secret-triage ui`", "ouvre cette application"],
-          ["`secret-triage setup`", "télécharge gitleaks et contrôle le poste"],
+          ["`secret-triage setup`", "télécharge betterleaks et contrôle le poste"],
           ["`secret-triage doctor`", "contrôle le poste"],
           ["`secret-triage scan <dossier>`", "scanne un dossier, affiche le fichier du scan"],
           ["`secret-triage triage <scan>`", "demande l'avis d'un modèle sur un scan (`--provider`, `--model`, `--limit`)"],
@@ -458,8 +458,8 @@ export const ARTICLES = [
     en: {
       title: "Questions and problems",
       blocks: [
-        ["h", "“gitleaks not found”"],
-        ["p", "Run `secret-triage setup` in a terminal. Behind a proxy that blocks GitHub, install gitleaks 8.30.1 by hand and put it on the PATH."],
+        ["h", "“betterleaks not found”"],
+        ["p", "Run `secret-triage setup` in a terminal. Behind a proxy that blocks GitHub, install betterleaks 1.10.1 by hand and put it on the PATH."],
         ["h", "“No local model server answers”"],
         ["p", "Start LM Studio's server (`lms server start`) or Ollama, or choose Claude Code or Codex in Settings › AI model. The scan itself needs no model."],
         ["h", "Many files “not read”"],
@@ -475,8 +475,8 @@ export const ARTICLES = [
     fr: {
       title: "Questions et problèmes",
       blocks: [
-        ["h", "« gitleaks not found »"],
-        ["p", "Lancez `secret-triage setup` dans un terminal. Derrière un proxy qui bloque GitHub, installez gitleaks 8.30.1 à la main et mettez-le dans le PATH."],
+        ["h", "« betterleaks not found »"],
+        ["p", "Lancez `secret-triage setup` dans un terminal. Derrière un proxy qui bloque GitHub, installez betterleaks 1.10.1 à la main et mettez-le dans le PATH."],
         ["h", "« Aucun serveur de modèle local ne répond »"],
         ["p", "Démarrez le serveur de LM Studio (`lms server start`) ou Ollama, ou choisissez Claude Code ou Codex dans Réglages › Modèle d'IA. Le scan lui-même n'a pas besoin de modèle."],
         ["h", "Beaucoup de fichiers « non lus »"],

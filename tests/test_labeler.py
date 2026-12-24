@@ -7,7 +7,7 @@ from secret_triage.models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, read
 def candidate(match: str, line: int = 1, label: str | None = None) -> Candidate:
     return Candidate(
         id=f"{line:016d}",
-        detector="gitleaks",
+        detector="betterleaks",
         source="filesystem",
         path="share/it/notes.txt",
         line=line,

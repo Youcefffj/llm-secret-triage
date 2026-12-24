@@ -27,7 +27,7 @@ from .models import (
     write_jsonl,
     write_run,
 )
-from .scanners import gitleaks
+from .scanners import betterleaks
 from .sources import archive as archive_source
 from .sources import bitbucket as bitbucket_source
 from .sources import confluence as confluence_source
@@ -145,7 +145,7 @@ def _repositories(
             except git_source.GitError as error:
                 unread.append(pipeline.Unread(repo.label, pipeline.CANNOT_OPEN, error.detail))
                 continue
-            candidates += gitleaks.scan_git(folder / "repo", repo.label)
+            candidates += betterleaks.scan_git(folder / "repo", repo.label)
             documents = pipeline.run(git_source.documents(folder / "repo", repo.label), progress)
             candidates += documents.candidates
             read += documents.read

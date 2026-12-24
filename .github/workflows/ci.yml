@@ -17,7 +17,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
-      # the way a user gets gitleaks: setup fetches it and checks its SHA-256
+      # the way a user gets betterleaks: setup fetches it and checks its SHA-256
       - name: secret-triage setup
         shell: bash
         env:

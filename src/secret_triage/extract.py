@@ -70,7 +70,7 @@ def clean(content: str) -> str:
     """One shape for every text: \\n line ends, plain spaces, no NUL, valid UTF-8."""
     content = content.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
     # French typography puts a no-break space before the colon ("Mot de passe : ...").
-    # gitleaks' patterns only see ASCII spaces: unbroken, the password would go unseen
+    # betterleaks' patterns only see ASCII spaces: unbroken, the password would go unseen
     content = content.translate(_SPACES)
     # a lone surrogate from a broken PDF would make the text unwritable as UTF-8
     return content.encode("utf-8", "replace").decode("utf-8")

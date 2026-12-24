@@ -139,7 +139,7 @@ def test_only_the_spaces_asked_for_are_read(server):
 
 
 # the in-house tool stopped a whole space on one error, and marked it done
-def test_an_error_on_one_kind_of_content_leaves_the_rest_read(server, fake_gitleaks):
+def test_an_error_on_one_kind_of_content_leaves_the_rest_read(server, fake_betterleaks):
     base, state = server
     state["broken"].add("comment")
     scan = pipeline.run(confluence.walk(base, "", TOKEN))
@@ -150,7 +150,9 @@ def test_an_error_on_one_kind_of_content_leaves_the_rest_read(server, fake_gitle
     assert scan.read == 4  # the pages, the history, the blog post, the attachment
 
 
-def test_a_saved_confluence_scans_with_its_token_from_the_keychain(server, keychain, fake_gitleaks):
+def test_a_saved_confluence_scans_with_its_token_from_the_keychain(
+    server, keychain, fake_betterleaks
+):
     base, _ = server
     source = registry.add_source("Wiki", "confluence", base, password=TOKEN, scope="IT")
     assert registry.check("confluence", base, "", registry.password(source)).detail == "Audit Bot"

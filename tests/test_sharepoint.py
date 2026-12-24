@@ -97,7 +97,7 @@ def test_a_machine_just_started_still_asks_for_a_token(graph, monkeypatch):
     assert graph["tokens"] == 1
 
 
-def test_every_file_of_every_library_is_read_and_a_locked_folder_listed(graph, fake_gitleaks):
+def test_every_file_of_every_library_is_read_and_a_locked_folder_listed(graph, fake_betterleaks):
     scan = pipeline.run(sharepoint.walk(SITE, "corp.onmicrosoft.com", "app-id", "s3cret"))
 
     assert [c.path for c in scan.candidates] == [f"{SITE}/Shared Documents/Compta/acces.txt"]
@@ -107,7 +107,7 @@ def test_every_file_of_every_library_is_read_and_a_locked_folder_listed(graph, f
     assert graph["tokens"] == 1  # one token for the whole walk
 
 
-def test_a_saved_site_scans_with_its_secret_from_the_keychain(graph, keychain, fake_gitleaks):
+def test_a_saved_site_scans_with_its_secret_from_the_keychain(graph, keychain, fake_betterleaks):
     source = registry.add_source(
         "Finance", "sharepoint", SITE, username="app-id", password="s3cret",
         tenant="corp.onmicrosoft.com",

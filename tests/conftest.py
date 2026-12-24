@@ -172,10 +172,10 @@ def openai_server():
 
 
 @pytest.fixture
-def fake_gitleaks(monkeypatch):
-    """gitleaks without the binary: every text holding Welcome1! is one finding."""
+def fake_betterleaks(monkeypatch):
+    """betterleaks without the binary: every text holding Welcome1! is one finding."""
     from secret_triage.models import Candidate
-    from secret_triage.scanners import gitleaks
+    from secret_triage.scanners import betterleaks
 
     batches = []
 
@@ -196,6 +196,6 @@ def fake_gitleaks(monkeypatch):
             if "Welcome1!" in content
         ]
 
-    monkeypatch.setattr(gitleaks, "find_binary", lambda: "gitleaks")
-    monkeypatch.setattr(gitleaks, "scan", scan)
+    monkeypatch.setattr(betterleaks, "find_binary", lambda: "betterleaks")
+    monkeypatch.setattr(betterleaks, "scan", scan)
     return batches

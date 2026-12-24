@@ -99,7 +99,7 @@ def test_a_scan_name_outside_the_data_folder_is_not_found(ui):
 # ---------- the journey: a source, a scan, a model, a decision, an export
 
 
-def test_from_a_source_to_an_export(ui, tmp_path, fake_gitleaks, openai_server):
+def test_from_a_source_to_an_export(ui, tmp_path, fake_betterleaks, openai_server):
     base, token = ui
     share = tmp_path / "share"
     share.mkdir()
@@ -236,7 +236,7 @@ def test_the_first_launch_sets_a_model_up_with_its_key_kept_in_the_keychain(
     assert "Welcome1!" not in finding  # the made-up value stayed on this machine
 
 
-def test_with_no_model_chosen_a_triage_is_refused(ui, tmp_path, fake_gitleaks):
+def test_with_no_model_chosen_a_triage_is_refused(ui, tmp_path, fake_betterleaks):
     base, token = ui
     call(base, "/api/settings", token, {"provider": "none"})
     status, _, error = call(base, "/api/triage", token, {})
@@ -247,7 +247,7 @@ def test_the_settings_page_reports_on_this_machine(ui, data_folder):
     base, token = ui
     _, _, machine = call(base, "/api/machine", token)
     assert machine["data_dir"] == str(data_folder)
-    assert {check["name"] for check in machine["checks"]} >= {"gitleaks", "data", "model-server"}
+    assert {check["name"] for check in machine["checks"]} >= {"betterleaks", "data", "model-server"}
 
 
 def test_an_smb_password_goes_to_the_keychain_and_never_comes_back(ui, keychain):

@@ -20,12 +20,14 @@ def by_path(found):
 
 def test_a_finding_keeps_its_fingerprint_when_its_line_moves():
     def at(line):
-        return Candidate("x", "gitleaks", "filesystem", "share/a.txt", line, "r", "Welcome1!", "")
+        return Candidate(
+            "x", "betterleaks", "filesystem", "share/a.txt", line, "r", "Welcome1!", ""
+        )
 
     assert findings.fingerprint(at(3)) == findings.fingerprint(at(40))
 
 
-def test_only_the_latest_scan_of_each_place_counts(tmp_path, fake_gitleaks):
+def test_only_the_latest_scan_of_each_place_counts(tmp_path, fake_betterleaks):
     share = share_with(tmp_path, **{"a.txt": "password: Welcome1!"})
     other = share_with(tmp_path, "other", **{"b.txt": "password: Welcome1!"})
     workspace.scan(share)
@@ -39,7 +41,9 @@ def test_only_the_latest_scan_of_each_place_counts(tmp_path, fake_gitleaks):
     assert len(findings.latest_scans()) == 2
 
 
-def test_a_status_is_saved_follows_into_the_label_and_survives_a_new_scan(tmp_path, fake_gitleaks):
+def test_a_status_is_saved_follows_into_the_label_and_survives_a_new_scan(
+    tmp_path, fake_betterleaks
+):
     share = share_with(tmp_path, **{"a.txt": "password: Welcome1!", "b.txt": "password: Welcome1!"})
     first, _ = workspace.scan(share)
     marks = {name: f.fingerprint for name, f in by_path(findings.current()).items()}
@@ -55,7 +59,7 @@ def test_a_status_is_saved_follows_into_the_label_and_survives_a_new_scan(tmp_pa
     assert again["b.txt"].status == "false_positive"
 
 
-def test_unknown_statuses_and_findings_are_refused(tmp_path, fake_gitleaks):
+def test_unknown_statuses_and_findings_are_refused(tmp_path, fake_betterleaks):
     workspace.scan(share_with(tmp_path, **{"a.txt": "password: Welcome1!"}))
     (finding,) = findings.current()
     with pytest.raises(ValueError, match="not a status"):
@@ -64,7 +68,7 @@ def test_unknown_statuses_and_findings_are_refused(tmp_path, fake_gitleaks):
         findings.set_status(["0000000000000000"], "confirmed")
 
 
-def test_a_note_alone_leaves_the_status(tmp_path, fake_gitleaks):
+def test_a_note_alone_leaves_the_status(tmp_path, fake_betterleaks):
     workspace.scan(share_with(tmp_path, **{"a.txt": "password: Welcome1!"}))
     (finding,) = findings.current()
     findings.set_note(finding.fingerprint, "owner: accounting")
@@ -72,7 +76,7 @@ def test_a_note_alone_leaves_the_status(tmp_path, fake_gitleaks):
     assert (again.status, again.note) == ("new", "owner: accounting")
 
 
-def test_the_overview_counts_what_the_dashboard_draws(tmp_path, fake_gitleaks, monkeypatch):
+def test_the_overview_counts_what_the_dashboard_draws(tmp_path, fake_betterleaks, monkeypatch):
     share = share_with(
         tmp_path,
         **{"a.txt": "password: Welcome1!", "b.txt": "password: Welcome1!", "c.txt": "x"},

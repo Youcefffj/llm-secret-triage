@@ -11,7 +11,7 @@ from secret_triage.models import Candidate
 def candidate(number: int, match: str = "Welcome1!") -> Candidate:
     return Candidate(
         id=f"{number:016d}",
-        detector="gitleaks",
+        detector="betterleaks",
         source="filesystem",
         path=f"share/{number}.txt",
         line=1,

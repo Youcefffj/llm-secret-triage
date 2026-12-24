@@ -393,7 +393,7 @@ def test_a_compound_file_that_is_no_document_counts_as_binary(make_ole):
     assert raised.value.reason == extract.BINARY
 
 
-# French typography: a no-break space before the colon. gitleaks only sees ASCII spaces
+# French typography: a no-break space before the colon. betterleaks only sees ASCII spaces
 def test_no_break_spaces_become_plain_ones():
     data = "Mot de passe : Soleil2024\nPassword : Hiver-2023".encode()
     assert extract.text("note.txt", data) == "Mot de passe : Soleil2024\nPassword : Hiver-2023"

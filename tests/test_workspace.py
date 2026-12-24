@@ -12,7 +12,7 @@ def share_with(tmp_path, **files):
     return share
 
 
-def test_a_scan_lands_in_the_data_folder_with_what_it_was(tmp_path, fake_gitleaks, data_folder):
+def test_a_scan_lands_in_the_data_folder_with_what_it_was(tmp_path, fake_betterleaks, data_folder):
     files = {"acces.txt": b"password: Welcome1!", "logo.png": b"\x89PNG\x00"}
     share = share_with(tmp_path, **files)
 
@@ -49,7 +49,7 @@ def test_a_file_without_its_description_still_lists(data_folder):
 
 
 def candidate(number: int, match: str = "Welcome1!") -> Candidate:
-    return Candidate(f"{number:016d}", "gitleaks", "filesystem", f"share/{number}.txt", 1,
+    return Candidate(f"{number:016d}", "betterleaks", "filesystem", f"share/{number}.txt", 1,
                      "password-assignment", match, f"password = {match}")
 
 
@@ -94,7 +94,7 @@ def test_the_latest_run_is_the_newest_on_that_very_file(tmp_path, data_folder):
     assert workspace.latest_run(tmp_path / "never.jsonl") is None
 
 
-def test_two_scans_in_the_same_second_keep_both(tmp_path, fake_gitleaks, monkeypatch):
+def test_two_scans_in_the_same_second_keep_both(tmp_path, fake_betterleaks, monkeypatch):
     share = share_with(tmp_path, **{"acces.txt": b"password: Welcome1!"})
     first, _ = workspace.scan(share)
     second, _ = workspace.scan(share)

@@ -88,7 +88,7 @@ class Candidate:
     """
 
     id: str                             # short unique id for this finding
-    detector: str                       # who found it: gitleaks, synthetic...
+    detector: str                       # who found it: betterleaks, synthetic...
     source: str                         # where it came from: git, filesystem, synthetic
     path: str                           # file the value sits in
     line: int                           # line number inside that file

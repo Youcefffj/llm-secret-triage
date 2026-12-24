@@ -109,7 +109,7 @@ def test_a_check_says_why_a_share_does_not_answer(share, monkeypatch):
 
 
 def test_a_saved_share_keeps_its_password_in_the_keychain_only(
-    share, keychain, data_folder, fake_gitleaks
+    share, keychain, data_folder, fake_betterleaks
 ):
     source = registry.add_source(
         "Compta", "smb", r"\\srv\compta", username="CORP\\audit", password="s3cret"

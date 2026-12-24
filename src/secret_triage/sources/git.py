@@ -1,6 +1,6 @@
 """Git repositories as a source: cloned to a temporary folder, read, then deleted.
 
-gitleaks reads every commit of every branch: a password deleted in a later
+betterleaks reads every commit of every branch: a password deleted in a later
 commit is still in the history. The documents of the latest commit (Office, PDF,
 zip), which a diff can't show, go through the usual extraction.
 
