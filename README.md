@@ -410,6 +410,22 @@ shaped like a password masked (the default for the others). Masked, the model
 judges from names and words: on 80 synthetic findings, Gemma 4 12B went from
 0.75 precision and 1.00 recall seeing everything, to 0.61 and 0.96 with `all`.
 
+A model elsewhere gets the findings 20 a call (prompt `v3`, the same words for
+several numbered findings): the instructions are paid for once a batch. On 80
+synthetic findings with Gemma 4 12B:
+
+| Findings a call | Precision | Recall | Tokens in | Time, on this Mac |
+|---|---|---|---|---|
+| 1 (`v2`) | 0.65 | 1.00 | 39,917 | 324 s |
+| 10 (`v3`) | 0.71 | 1.00 | 12,805 | 419 s |
+| 20 (`v3`) | 0.73 | 1.00 | 11,121 | 409 s |
+
+A local model keeps one at a time: tokens cost nothing there, and it is faster.
+`--batch N` sets it either way, and each run records it. Every OpenAI-style API
+is asked not to think before answering (`reasoning_effort: "none"`), which a
+classification gains nothing from and which is paid for as tokens out; one that
+refuses the option gets the request without it.
+
 A batch on an API or a subscription is billed or counted as they do, and is up
 to you and their terms.
 `--limit 50` takes the first 50 candidates and estimates how long the whole file

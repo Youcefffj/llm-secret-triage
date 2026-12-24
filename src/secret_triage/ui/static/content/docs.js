@@ -192,7 +192,7 @@ export const ARTICLES = [
       title: "Choosing a model",
       blocks: [
         ["p", "The scanner flags anything shaped like a secret. A model reads each finding with its context and says whether it's a real one. It never decides alone: a finding it can't judge stays to review, and your decision always wins. Everything here is set in **Settings › AI model**, or in the setup on first launch."],
-        ["p", "Not everything goes to it. A key in its provider's own format, a password beside its label, a very random string and a value of a house format are settled without a model, and a value found in several places is asked once: on a share, most of what the model reads is the wide net's words, `Soleil2024` in a table."],
+        ["p", "Not everything goes to it. A key in its provider's own format, a password beside its label, a very random string and a value of a house format are settled without a model, and a value found in several places is asked once: on a share, most of what the model reads is the wide net's words, `Soleil2024` in a table. A model elsewhere gets them 20 a call, which costs about a third of the tokens for the same answers; a local one, one at a time."],
         ["table", ["Who sorts", "What it needs", "Where the finding goes"], [
           ["**Local AI**: LM Studio, Ollama, llama.cpp", "a model server on this machine", "nowhere: it stays on this machine"],
           ["**OpenAI-compatible API**: OpenAI, Mistral, Gemini, OpenRouter, Groq, a company gateway (LiteLLM…)", "the API's address and a key", "to that API"],
@@ -243,7 +243,7 @@ export const ARTICLES = [
       title: "Choisir un modèle",
       blocks: [
         ["p", "Le scanner signale tout ce qui a la forme d'un secret. Un modèle lit chaque trouvaille avec son contexte et dit si c'en est un vrai. Il ne décide jamais seul : une trouvaille qu'il ne sait pas juger reste à revoir, et votre décision l'emporte toujours. Tout se règle dans **Réglages › Modèle d'IA**, ou dans l'assistant du premier lancement."],
-        ["p", "Tout ne lui est pas envoyé. Une clé dans le format de son fournisseur, un mot de passe à côté de son libellé, une chaîne très aléatoire et une valeur d'un format maison sont tranchés sans modèle, et une valeur trouvée à plusieurs endroits n'est demandée qu'une fois : sur un partage, le modèle lit surtout les mots du filet large, `Soleil2024` dans un tableau."],
+        ["p", "Tout ne lui est pas envoyé. Une clé dans le format de son fournisseur, un mot de passe à côté de son libellé, une chaîne très aléatoire et une valeur d'un format maison sont tranchés sans modèle, et une valeur trouvée à plusieurs endroits n'est demandée qu'une fois : sur un partage, le modèle lit surtout les mots du filet large, `Soleil2024` dans un tableau. Un modèle distant les reçoit par 20, pour environ un tiers des tokens et les mêmes réponses ; un modèle local, une par une."],
         ["table", ["Qui trie", "Ce qu'il faut", "Où part la trouvaille"], [
           ["**IA locale** : LM Studio, Ollama, llama.cpp", "un serveur de modèle sur ce poste", "nulle part : elle reste sur ce poste"],
           ["**API compatible OpenAI** : OpenAI, Mistral, Gemini, OpenRouter, Groq, une passerelle d'entreprise (LiteLLM…)", "l'adresse de l'API et une clé", "vers cette API"],
