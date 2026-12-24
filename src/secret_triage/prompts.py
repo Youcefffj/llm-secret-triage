@@ -5,7 +5,7 @@ version, so every run stays tied to the exact words the model was given. A test
 pins the text of each version.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, hide
@@ -24,6 +24,7 @@ class Prompt:
     version: str
     system: str
     user: str  # filled with the finding: {path} {rule} {value} {context}
+    batched: bool = False  # several findings a call, numbered, one answer each (BATCH_SCHEMA)
 
 
 # what the answer must look like. providers that can, constrain decoding to it
@@ -86,8 +87,47 @@ is from its length, from the name or label it is given, and from the words that 
 assert _V1_MASKED in V1.system
 V2 = replace(V1, version="v2", system=V1.system.replace(_V1_MASKED, _V2_MASKED))
 
-VERSIONS = {V1.version: V1, V2.version: V2}
-CURRENT = V2
+# v3: v2 for several findings in one call. The instructions are read once a batch
+# instead of once a finding: on 80 synthetic findings, Gemma 4 12B read 39,917
+# tokens one by one (0.65 precision, 1.00 recall), 12,805 by tens (0.71, 1.00),
+# 11,121 by twenties (0.73, 1.00). Measured 2026-12-24
+_V2_ONE = """Each finding is a value the scanner flagged as a possible password, key \
+or token, with the file it was found in and the text around it."""
+_V3_MANY = _V2_ONE + """ You are given several findings at once, numbered: judge \
+each one on its own, the others say nothing about it."""
+_V2_ANSWER = """Answer with JSON only: {"verdict": "secret" or "not_secret", \
+"confidence": a number from 0 to 1, "reason": one short sentence}."""
+_V3_ANSWER = """Answer with JSON only: {"verdicts": [one entry per finding, in order: \
+{"id": its number, "verdict": "secret" or "not_secret", "confidence": a number from 0 \
+to 1, "reason": one short sentence}]}."""
+assert _V2_ONE in V2.system and _V2_ANSWER in V2.system
+V3 = replace(
+    V2,
+    version="v3",
+    system=V2.system.replace(_V2_ONE, _V3_MANY).replace(_V2_ANSWER, _V3_ANSWER),
+    batched=True,
+)
+
+BATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdicts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}, **SCHEMA["properties"]},
+                "required": ["id", *SCHEMA["required"]],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["verdicts"],
+    "additionalProperties": False,
+}
+
+VERSIONS = {V1.version: V1, V2.version: V2, V3.version: V3}
+CURRENT = V2    # one finding a call
+BATCHED = V3    # several
 
 
 def render(
@@ -109,4 +149,19 @@ def render(
         raise ValueError(f"no exposure called {exposure!r}: {', '.join(EXPOSURES)}")
     return prompt.user.format(
         path=candidate.path, rule=candidate.rule, value=value, context=context
+    )
+
+
+def render_batch(
+    prompt: Prompt,
+    candidates: Sequence[Candidate],
+    *,
+    exposure: str,
+    others: Mapping[str, Sequence[str]],
+) -> str:
+    """The user message for several findings, numbered from 1. `others`: by file."""
+    return "\n\n".join(
+        f"Finding {number}\n"
+        + render(prompt, candidate, exposure=exposure, others=others.get(candidate.path, ()))
+        for number, candidate in enumerate(candidates, start=1)
     )

@@ -125,7 +125,7 @@ function ScanDetail({ name, route }) {
       <div class="box">
       ${run ? html`<div class="summary">
         <div><span class="summary-label">${t("models.model")}</span><span class="summary-value">${run.run.model}</span>
-          <span class="cell-sub">${run.run.provider} · prompt ${run.run.prompt_version}</span></div>
+          <span class="cell-sub">${run.run.provider} · prompt ${run.run.prompt_version}${(run.run.batch || 1) > 1 ? ` · ${t("scans.batch", { n: run.run.batch })}` : ""}</span></div>
         <div><span class="summary-label">${t("scans.date")}</span><span class="summary-value">${t.date(run.run.started_at)}</span></div>
         <div><span class="summary-label">${t("models.exposure")}</span><span class="summary-value">${t("models.exposure." + run.run.exposure)}</span></div>
         <div><span class="summary-label">${t("scans.duration")}</span><span class="summary-value">${t.duration(run.timing.wall_seconds)}</span>

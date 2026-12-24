@@ -223,6 +223,7 @@ class Run:
     include_dropped: bool           # the prefilter's drops went to the model too
     limit: int | None               # only the first `limit` candidates of the source
     concurrency: int
+    batch: int = 1                  # findings a call
 
 
 def write_run(path: Path, run: Run) -> None:

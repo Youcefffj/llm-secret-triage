@@ -1,7 +1,8 @@
-"""Ask a model, finding by finding, whether it is a real secret. One code path for every provider.
+"""Ask a model whether each finding is a real secret. One code path for every provider.
 
 A provider only turns (system prompt, user prompt) into a reply. Everything else,
-concurrency, retries, parsing and accounting, is the same whoever answers.
+concurrency, batches of findings, retries, parsing and accounting, is the same
+whoever answers.
 
 The providers, chosen by whoever sets the tool up:
 - local: a server speaking the OpenAI chat API on this machine (LM Studio, Ollama,
@@ -22,7 +23,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,7 +52,8 @@ class Provider:
     name: str
     model: str
     hosted: bool  # the prompt leaves this machine: off to an API or a subscription
-    ask: Callable[[str, str], Reply]
+    # (system, user), and for several findings at once: schema=, max_tokens=
+    ask: Callable[..., Reply]
 
 
 # who can be asked, and whether what they're sent leaves the machine
@@ -67,6 +69,16 @@ def default_base_url(name: str) -> str:
 def default_exposure(name: str) -> str:
     """Everything for a model on this machine; for one elsewhere, nothing that could be a secret."""
     return prompts.ALL if PROVIDERS[name] else prompts.CLEAR
+
+
+# findings a call to a model elsewhere: a third of the tokens of one by one, same
+# answers (prompts.V3). On this machine, where tokens cost nothing, one at a time
+# is faster: 324 s against 409 s for 80 findings with Gemma 4 12B
+HOSTED_BATCH = 20
+
+
+def default_batch(provider: "Provider") -> int:
+    return HOSTED_BATCH if provider.hosted else 1
 
 
 class ProviderError(RuntimeError):
@@ -123,38 +135,40 @@ def _post(url: str, body: dict, headers: dict[str, str]) -> dict:
 
 def openai_chat(name: str, model: str, base_url: str, key: str | None) -> Provider:
     """The OpenAI chat API, on this machine (local) or anywhere else (openai-compatible)."""
-    # the full request first. An API that refuses one of its options (a model that
-    # takes no temperature, a server without JSON schemas) gets the bare one from
-    # then on: the prompt asks for JSON anyway, and parse() reads it out of prose
-    bare = [False]
+    # the most precise request first. An API that refuses one of its options gets the
+    # next one from then on: no thinking asked (an API that doesn't know the option),
+    # then the bare request (a model that takes no temperature, a server without JSON
+    # schemas): the prompt asks for JSON anyway, and parse() reads it out of prose
+    level = [0]
 
-    def ask(system: str, user: str) -> Reply:
+    def ask(system: str, user: str, schema: dict = prompts.SCHEMA, max_tokens: int = 400) -> Reply:
         body = {
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         }
         tuned = {
             "temperature": 0,
-            "max_tokens": 400,
+            "max_tokens": max_tokens,
             # constrained decoding: the server can only produce JSON of this shape
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "verdict", "strict": True, "schema": prompts.SCHEMA},
+                "json_schema": {"name": "verdict", "strict": True, "schema": schema},
             },
         }
-        if name == "local":
-            # no thinking before the verdict: a classification gains nothing from it, and
-            # Gemma 4 spends some 300 tokens on it by default, 30 s a call on this machine
-            tuned["reasoning_effort"] = "none"
+        # no thinking before the verdict: a classification gains nothing from it. Gemma
+        # 4 spends some 300 tokens a finding on it by default, 30 s a call on this
+        # machine; paid for, as tokens out, everywhere else
+        requests = [{**body, **tuned, "reasoning_effort": "none"}, {**body, **tuned}, body]
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         url = base_url.rstrip("/") + "/chat/completions"
-        try:
-            data = _post(url, body if bare[0] else {**body, **tuned}, headers)
-        except ProviderError as error:
-            if bare[0] or error.status not in (400, 422):
-                raise
-            bare[0] = True
-            data = _post(url, body, headers)
+        while True:
+            try:
+                data = _post(url, requests[level[0]], headers)
+                break
+            except ProviderError as error:
+                if level[0] == len(requests) - 1 or error.status not in (400, 422):
+                    raise
+                level[0] += 1
         usage = data.get("usage") or {}
         try:
             text = data["choices"][0]["message"]["content"] or ""
@@ -172,12 +186,12 @@ def openai_chat(name: str, model: str, base_url: str, key: str | None) -> Provid
 def anthropic(model: str, key: str, base_url: str) -> Provider:
     """Anthropic's Messages API."""
 
-    def ask(system: str, user: str) -> Reply:
+    def ask(system: str, user: str, schema: dict = prompts.SCHEMA, max_tokens: int = 400) -> Reply:
         data = _post(
             base_url.rstrip("/") + "/v1/messages",
             {
                 "model": model,
-                "max_tokens": 400,
+                "max_tokens": max_tokens,
                 "temperature": 0,
                 "system": system,
                 "messages": [{"role": "user", "content": user}],
@@ -217,7 +231,7 @@ _CLAUDE_INPUT_TOKENS = ("input_tokens", "cache_creation_input_tokens", "cache_re
 
 
 def claude_code(model: str) -> Provider:
-    def ask(system: str, user: str) -> Reply:
+    def ask(system: str, user: str, schema: dict = prompts.SCHEMA, max_tokens: int = 400) -> Reply:
         # an empty folder to run in: no CLAUDE.md or project settings slip into the prompt
         with tempfile.TemporaryDirectory(prefix="secret-triage-") as folder:
             system_file = Path(folder) / "system.txt"
@@ -227,7 +241,7 @@ def claude_code(model: str) -> Provider:
                     "claude", "-p",
                     "--model", model,
                     "--output-format", "json",
-                    "--json-schema", json.dumps(prompts.SCHEMA),
+                    "--json-schema", json.dumps(schema),
                     "--system-prompt-file", str(system_file),
                     "--tools", "",  # a verdict, not an agent: nothing to read, run or fetch
                     "--strict-mcp-config",
@@ -258,10 +272,10 @@ def claude_code(model: str) -> Provider:
 
 
 def codex(model: str | None) -> Provider:
-    def ask(system: str, user: str) -> Reply:
+    def ask(system: str, user: str, schema: dict = prompts.SCHEMA, max_tokens: int = 400) -> Reply:
         with tempfile.TemporaryDirectory(prefix="secret-triage-") as folder:
-            schema = Path(folder) / "schema.json"
-            schema.write_text(json.dumps(prompts.SCHEMA), encoding="utf-8")
+            schema_file = Path(folder) / "schema.json"
+            schema_file.write_text(json.dumps(schema), encoding="utf-8")
             answer = Path(folder) / "answer.json"
             command = [
                 "codex", "exec",
@@ -269,7 +283,7 @@ def codex(model: str | None) -> Provider:
                 "--ephemeral",
                 "--sandbox", "read-only",
                 "--cd", folder,
-                "--output-schema", str(schema),
+                "--output-schema", str(schema_file),
                 "--output-last-message", str(answer),
                 "--json",
             ]
@@ -338,6 +352,47 @@ def parse(text: str) -> tuple[str, float, str]:
         if not found:
             raise ValueError("no JSON object in the reply") from None
         data = json.loads(found[-1])  # the answer comes last, after any thinking aloud
+    return _checked(data)
+
+
+def parse_batch(text: str, count: int) -> dict[int, tuple[str, float, str]]:
+    """Each numbered finding's (verdict, confidence, reason), from 1 to `count`.
+
+    A reply that isn't the expected object at all is a ValueError. An entry that
+    doesn't parse, or a number answered twice or outside the batch, is left out:
+    that finding gets no verdict, never another one's.
+    """
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        try:
+            data = json.loads(text[start : end + 1]) if 0 <= start < end else None
+        except json.JSONDecodeError:
+            data = None
+        if data is None:
+            raise ValueError("no JSON object in the reply") from None
+    entries = data.get("verdicts") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError("the reply has no list of verdicts")
+    answers: dict[int, tuple[str, float, str]] = {}
+    twice: set[int] = set()
+    for entry in entries:
+        number = entry.get("id") if isinstance(entry, dict) else None
+        if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= count:
+            continue
+        try:
+            checked = _checked(entry)
+        except ValueError:
+            continue
+        if number in answers:
+            twice.add(number)
+        answers[number] = checked
+    return {number: answer for number, answer in answers.items() if number not in twice}
+
+
+def _checked(data) -> tuple[str, float, str]:
+    """(verdict, confidence, reason) from one answer's object, or ValueError."""
     if not isinstance(data, dict):
         raise ValueError("the reply is not a JSON object")
     verdict, confidence, reason = data.get("verdict"), data.get("confidence"), data.get("reason")
@@ -406,6 +461,87 @@ def judge(
     )
 
 
+def judge_batch(
+    provider: Provider,
+    prompt: prompts.Prompt,
+    candidates: Sequence[Candidate],
+    started: float,
+    *,
+    exposure: str,
+    others: Mapping[str, Sequence[str]],
+) -> list[Verdict]:
+    """Several candidates in one call, retried on a failed call. Each gets its own answer.
+
+    The call's tokens and cost are shared out between them, and each keeps the
+    call's latency: what a finding cost, on average, in its batch.
+    """
+    user = prompts.render_batch(prompt, candidates, exposure=exposure, others=others)
+    # the same room a finding has on its own. A verdict takes some 50 tokens, but a
+    # model that thinks first spends hundreds: cut short, it would answer nothing.
+    # only what is written is paid for, never the room
+    budget = 400 * len(candidates)
+    count, error = len(candidates), ""
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(2**attempt)  # 2 s, then 4 s
+        sent = time.monotonic()
+        try:
+            reply = provider.ask(
+                prompt.system, user, schema=prompts.BATCH_SCHEMA, max_tokens=budget
+            )
+        except ProviderError as failure:
+            error = str(failure)
+            continue
+        latency = time.monotonic() - sent
+        try:
+            answers, unusable = parse_batch(reply.text, count), None
+        except ValueError as failure:
+            answers, unusable = {}, str(failure)
+        verdicts = []
+        for number, candidate in enumerate(candidates, start=1):
+            answer = answers.get(number)
+            verdicts.append(
+                Verdict(
+                    candidate_id=candidate.id,
+                    verdict=answer[0] if answer else None,
+                    confidence=answer[1] if answer else None,
+                    # an unusable reply is kept once, as it came, not once per finding
+                    reason=answer[2] if answer else reply.text[:500] if number == 1 else "",
+                    error=None if answer else unusable or "no answer for it in the batch",
+                    replied=True,
+                    tokens_in=_share(reply.tokens_in, count, number),
+                    tokens_out=_share(reply.tokens_out, count, number),
+                    cost_usd=reply.cost_usd / count if reply.cost_usd is not None else None,
+                    latency=latency,
+                    at=time.monotonic() - started,
+                )
+            )
+        return verdicts
+    return [
+        Verdict(
+            candidate_id=candidate.id,
+            verdict=None,
+            confidence=None,
+            reason="",
+            error=error,
+            replied=False,
+            tokens_in=None,
+            tokens_out=None,
+            cost_usd=None,
+            latency=0.0,
+            at=time.monotonic() - started,
+        )
+        for candidate in candidates
+    ]
+
+
+def _share(total: int | None, count: int, number: int) -> int | None:
+    """Finding `number`'s part (from 1) of a batch's `total`: the first takes the remainder."""
+    if total is None:
+        return None
+    return total // count + (total % count if number == 1 else 0)
+
+
 def probe(provider: Provider, exposure: str | None = None) -> Verdict:
     """Ask the provider about one made-up finding: does it answer, how, and how fast."""
     made_up = Candidate(
@@ -430,36 +566,50 @@ def run(
     exposure: str,
     found: Sequence[Candidate] = (),
     concurrency: int = 1,
+    batch: int = 1,
     on_verdict: Callable[[Verdict], None] = lambda verdict: None,
 ) -> list[Verdict]:
-    """Every candidate through the provider, `concurrency` at a time, in no fixed order.
+    """Every candidate through the provider, `batch` a call, `concurrency` calls at a time,
+    in no fixed order.
 
     `found` is everything found where the candidates come from, sent or not: what
     else was found in a candidate's file is masked in its context too, when the
     exposure asks for it.
     """
+    if batch < 1 or (batch > 1) != prompt.batched:
+        raise ValueError(f"prompt {prompt.version} can't take {batch} findings a call")
     started = time.monotonic()
     verdicts: list[Verdict] = []
-    failures_in_a_row = 0
+    failed_calls_in_a_row = 0
     by_file: dict[str, list[str]] = {}
     for c in [*found, *candidates]:
         by_file.setdefault(c.path, []).append(c.match)
+
+    def one(candidate: Candidate) -> list[Verdict]:
+        others = by_file[candidate.path]
+        return [judge(provider, prompt, candidate, started, exposure=exposure, others=others)]
+
+    def several(chunk: Sequence[Candidate]) -> list[Verdict]:
+        return judge_batch(provider, prompt, chunk, started, exposure=exposure, others=by_file)
+
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        futures = [
-            pool.submit(
-                judge, provider, prompt, c, started, exposure=exposure, others=by_file[c.path]
-            )
-            for c in candidates
-        ]
+        if batch == 1:
+            futures = [pool.submit(one, c) for c in candidates]
+        else:
+            chunks = [candidates[i : i + batch] for i in range(0, len(candidates), batch)]
+            futures = [pool.submit(several, chunk) for chunk in chunks]
         try:
             for future in as_completed(futures):
-                verdict = future.result()
-                verdicts.append(verdict)
-                on_verdict(verdict)
-                failures_in_a_row = 0 if verdict.replied else failures_in_a_row + 1
-                if failures_in_a_row >= MAX_FAILURES_IN_A_ROW:
+                answered = future.result()
+                for verdict in answered:
+                    verdicts.append(verdict)
+                    on_verdict(verdict)
+                replied = any(verdict.replied for verdict in answered)
+                failed_calls_in_a_row = 0 if replied else failed_calls_in_a_row + 1
+                if failed_calls_in_a_row >= MAX_FAILURES_IN_A_ROW:
                     raise RunAborted(
-                        f"{failures_in_a_row} calls in a row got no reply, last: {verdict.error}"
+                        f"{failed_calls_in_a_row} calls in a row got no reply, "
+                        f"last: {answered[-1].error}"
                     )
         except BaseException:  # Ctrl-C too: what's still queued is dropped, not awaited
             pool.shutdown(wait=False, cancel_futures=True)

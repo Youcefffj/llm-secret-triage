@@ -224,6 +224,8 @@ class Triage:
 
     run: Path
     exposure: str                   # what the model is shown of each finding
+    prompt: prompts.Prompt
+    batch: int                      # findings a call
     everything: list[Candidate]     # the whole file
     candidates: list[Candidate]     # the first `limit` of it
     to_send: list[Candidate]        # one of each value the prefilter keeps (or all), not settled
@@ -237,10 +239,17 @@ def start_triage(
     include_dropped: bool = False,
     limit: int | None = None,
     concurrency: int = 1,
+    batch: int | None = None,
 ) -> Triage:
-    """Pick what goes to the model and write the run's settings. Nothing is sent yet."""
+    """Pick what goes to the model and write the run's settings. Nothing is sent yet.
+
+    `batch`: findings a call, by default the provider's (triage.default_batch).
+    """
     if exposure not in prompts.EXPOSURES:
         raise ValueError(f"no exposure called {exposure!r}: {', '.join(prompts.EXPOSURES)}")
+    batch = batch or triage.default_batch(provider)
+    if batch < 1:
+        raise ValueError(f"findings a call must be 1 or more, not {batch}")
     everything = list(read_jsonl(source))
     candidates = everything[:limit]
     house = registry.house_formats()
@@ -254,7 +263,7 @@ def start_triage(
         asked.add(c.match)
         to_send.append(c)
     started = datetime.now()
-    prompt = prompts.CURRENT
+    prompt = prompts.BATCHED if batch > 1 else prompts.CURRENT
     model = re.sub(r"[^\w.-]+", "-", provider.model)
     name = f"{source.stem}-{provider.name}-{model}-{prompt.version}-{started:%Y%m%d-%H%M%S}"
     run = _new_file(config.runs_dir(), name)
@@ -271,9 +280,10 @@ def start_triage(
             include_dropped=include_dropped,
             limit=limit,
             concurrency=concurrency,
+            batch=batch,
         ),
     )
-    return Triage(run, exposure, everything, candidates, to_send)
+    return Triage(run, exposure, prompt, batch, everything, candidates, to_send)
 
 
 def run_triage(
@@ -292,10 +302,11 @@ def run_triage(
     triage.run(
         started.to_send,
         provider,
-        prompts.CURRENT,
+        started.prompt,
         exposure=started.exposure,
         found=started.everything,
         concurrency=concurrency,
+        batch=started.batch,
         on_verdict=save,
     )
 

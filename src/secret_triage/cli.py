@@ -151,6 +151,8 @@ def _triage(args: argparse.Namespace) -> int:
         raise ValueError(f"--limit must be at least 1, got {args.limit}")
     if args.concurrency < 1:
         raise ValueError(f"--concurrency must be at least 1, got {args.concurrency}")
+    if args.batch is not None and args.batch < 1:
+        raise ValueError(f"--batch must be at least 1, got {args.batch}")
     provider, exposure = _chosen_model(args)
     started = workspace.start_triage(
         args.file,
@@ -159,11 +161,14 @@ def _triage(args: argparse.Namespace) -> int:
         include_dropped=args.include_dropped,
         limit=args.limit,
         concurrency=args.concurrency,
+        batch=args.batch,
     )
     where = "leaves this machine" if provider.hosted else "stays on this machine"
+    per_call = f", {started.batch} a call" if started.batch > 1 else ""
     print(
         f"{len(started.candidates)} candidates, {len(started.to_send)} sent to {provider.model} "
-        f"({provider.name}, prompt {prompts.CURRENT.version}, {_SHOWN[exposure]}, {where})",
+        f"({provider.name}, prompt {started.prompt.version}{per_call}, {_SHOWN[exposure]}, "
+        f"{where})",
         file=sys.stderr,
     )
     verdicts: list[Verdict] = []
@@ -454,6 +459,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     triage_command.add_argument(
         "--concurrency", type=int, default=1, help="calls in flight at once (default: 1)"
+    )
+    triage_command.add_argument(
+        "--batch",
+        type=int,
+        metavar="N",
+        help=f"findings a call (default: 1 on this machine, {triage.HOSTED_BATCH} elsewhere)",
     )
     triage_command.set_defaults(handler=_triage)
 

@@ -132,3 +132,24 @@ def test_within_one_second_the_later_one_counts_as_newer(data_folder):
         "share-20261013-090000",
         "share-20261012-090000",
     ]
+
+
+def test_a_run_records_how_many_findings_went_in_each_call(tmp_path, data_folder):
+    source = tmp_path / "scan.jsonl"
+    write_jsonl(source, [candidate(n, f"Soleil{2000 + n}") for n in range(1, 4)])
+
+    def ask(system, user, **_):
+        numbers = range(1, user.count("Finding ") + 1)
+        return triage.Reply(json.dumps({"verdicts": [
+            {"id": n, "verdict": "secret", "confidence": 1, "reason": "r"} for n in numbers
+        ]}))
+
+    api = triage.Provider("anthropic", "a-model", hosted=True, ask=ask)
+    started = workspace.start_triage(source, api, exposure="all")
+    assert (started.batch, started.prompt.version) == (20, "v3")
+    workspace.run_triage(started, api)
+    run, verdicts = read_run(started.run)
+    assert (run.batch, run.prompt_version, len(verdicts)) == (20, "v3", 3)
+
+    local = workspace.start_triage(source, fake_provider([]), exposure="clear")
+    assert (local.batch, local.prompt.version) == (1, "v2")

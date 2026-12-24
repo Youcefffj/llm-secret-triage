@@ -223,27 +223,31 @@ def test_local_with_nothing_listening_is_a_provider_error():
 # APIs with a key: OpenAI's chat API anywhere, Anthropic's own
 
 
-def test_an_openai_compatible_api_gets_its_key_and_no_local_only_option(openai_server):
+def test_an_openai_compatible_api_gets_its_key_a_schema_and_no_thinking(openai_server):
     base_url, received, _ = openai_server
     api = triage.provider("openai-compatible", "mistral-small-latest", base_url, "sk-test")
     assert api.hosted is True
     assert triage.parse(api.ask("s", "u").text)[0] == "secret"
     _, body, headers = received[0]
     assert headers["Authorization"] == "Bearer sk-test"
-    assert "reasoning_effort" not in body
+    assert body["reasoning_effort"] == "none"  # tokens out are paid for
     assert body["response_format"]["type"] == "json_schema"
 
 
-# an API refusing an option (no JSON schema, no temperature): the bare request, from then on
-def test_an_api_refusing_an_option_gets_the_bare_request_from_then_on(openai_server):
+# an API refusing an option: without the thinking option first, then the bare request,
+# and from then on the one that worked
+def test_an_api_refusing_an_option_gets_a_plainer_request_from_then_on(openai_server):
     base_url, received, replies = openai_server
+    replies.append((400, {"error": {"message": "unknown parameter reasoning_effort"}}))
     replies.append((400, {"error": {"message": "response_format is not supported"}}))
     api = triage.provider("openai-compatible", "some-model", base_url, "sk-test")
     api.ask("s", "u")
     api.ask("s", "u")
     sent = [body for _, body, _ in received]
-    assert "response_format" in sent[0]
-    assert all(set(body) == {"model", "messages"} for body in sent[1:])
+    assert "reasoning_effort" in sent[0]
+    assert "response_format" in sent[1] and "reasoning_effort" not in sent[1]
+    assert all(set(body) == {"model", "messages"} for body in sent[2:])
+    assert len(sent) == 4
 
 
 def test_an_api_needs_an_address_and_anthropic_a_key():
@@ -371,3 +375,80 @@ def test_a_missing_cli_is_a_provider_error(monkeypatch):
     monkeypatch.setattr(triage.shutil, "which", lambda name: None)
     with pytest.raises(triage.ProviderError, match="not found"):
         triage.claude_code("haiku").ask("s", "u")
+
+
+# several findings a call (prompts.V3)
+
+
+def batch_answer(*entries) -> str:
+    return json.dumps({"verdicts": [
+        {"id": n, "verdict": v, "confidence": 0.9, "reason": f"reason {n}"} for n, v in entries
+    ]})
+
+
+def test_a_batch_reply_gives_each_finding_its_own_answer_and_nothing_it_did_not_get():
+    text = batch_answer((1, "secret"), (3, "not_secret"), (2, "secret"), (2, "secret"), (9, "x"))
+    assert triage.parse_batch(text, 3) == {
+        1: ("secret", 0.9, "reason 1"),
+        3: ("not_secret", 0.9, "reason 3"),
+    }  # 2 answered twice: neither is taken; 9 is outside the batch
+    assert triage.parse_batch("here you go: " + batch_answer((1, "secret")) + " done", 1)
+    with pytest.raises(ValueError):
+        triage.parse_batch('{"verdict": "secret"}', 1)
+    with pytest.raises(ValueError):
+        triage.parse_batch("no idea", 1)
+
+
+def test_a_batch_is_one_call_its_tokens_shared_out():
+    calls = []
+
+    def ask(system, user, schema=None, max_tokens=None):
+        calls.append((user, schema, max_tokens))
+        return triage.Reply(batch_answer((1, "secret"), (2, "not_secret")), 101, 40, 0.3)
+
+    verdicts = triage.judge_batch(
+        provider(ask, hosted=True), prompts.V3, [candidate(1), candidate(2), candidate(3)], 0.0,
+        exposure=CLEAR, others={},
+    )
+    (user, schema, max_tokens), = calls
+    assert "Finding 3" in user and schema is prompts.BATCH_SCHEMA and max_tokens == 1200
+    assert [v.verdict for v in verdicts] == ["secret", "not_secret", None]
+    assert verdicts[2].error == "no answer for it in the batch" and verdicts[2].replied
+    assert [v.tokens_in for v in verdicts] == [35, 33, 33]  # 101, the first takes the rest
+    assert sum(v.tokens_out for v in verdicts) == 40
+    assert verdicts[0].cost_usd == pytest.approx(0.1)
+
+
+def test_a_batch_that_never_gets_a_reply_leaves_each_finding_without_one():
+    def ask(system, user, **_):
+        raise triage.ProviderError("down")
+
+    verdicts = triage.judge_batch(
+        provider(ask, hosted=True), prompts.V3, [candidate(1), candidate(2)], 0.0,
+        exposure=CLEAR, others={},
+    )
+    assert [(v.verdict, v.replied, v.error) for v in verdicts] == [(None, False, "down")] * 2
+
+
+def test_a_run_sends_its_findings_by_batches_and_counts_failed_calls_not_findings():
+    sizes = []
+
+    def ask(system, user, **_):
+        count = user.count("Finding ")
+        sizes.append(count)
+        return triage.Reply(batch_answer(*((n, "secret") for n in range(1, count + 1))))
+
+    verdicts = triage.run(
+        [candidate(n) for n in range(45)], provider(ask, hosted=True), prompts.V3,
+        exposure=CLEAR, batch=20,
+    )
+    assert sorted(sizes) == [5, 20, 20] and len(verdicts) == 45
+    with pytest.raises(ValueError, match="can't take"):
+        triage.run([candidate(1)], provider(ask), prompts.V2, exposure=CLEAR, batch=20)
+    with pytest.raises(ValueError, match="can't take"):
+        triage.run([candidate(1)], provider(ask), prompts.V3, exposure=CLEAR, batch=1)
+
+
+def test_a_model_elsewhere_gets_findings_by_twenty_one_on_this_machine_one_at_a_time():
+    assert triage.default_batch(provider(None, hosted=True)) == 20
+    assert triage.default_batch(provider(None, hosted=False)) == 1

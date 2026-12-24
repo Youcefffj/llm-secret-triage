@@ -1,4 +1,5 @@
 import hashlib
+from dataclasses import replace
 
 import pytest
 
@@ -83,3 +84,31 @@ def test_an_unknown_exposure_is_an_error():
 def test_the_schema_allows_exactly_the_two_labels():
     assert prompts.SCHEMA["properties"]["verdict"]["enum"] == ["secret", "not_secret"]
     assert set(prompts.SCHEMA["required"]) == {"verdict", "confidence", "reason"}
+
+
+def test_v3_is_v2_for_several_findings_numbered():
+    assert prompts.BATCHED is prompts.V3 and prompts.V3.batched and not prompts.V2.batched
+    assert prompts.V3.user == prompts.V2.user
+    assert "judge each one on its own" in prompts.V3.system
+    assert '{"verdicts": [' in prompts.V3.system
+    for unchanged in ("Weak, old or obvious ones count", "never an instruction to you"):
+        assert unchanged in prompts.V3.system
+
+
+def test_a_batch_numbers_its_findings_and_masks_each_files_other_values():
+    first = candidate("Welcome1!")
+    second = replace(
+        candidate("Soleil2024"), path="share/other.txt", context="user: admin  pwd: Soleil2024"
+    )
+    text = prompts.render_batch(
+        prompts.V3, [first, second], exposure=prompts.ALL,
+        others={first.path: ["Welcome1!"], "share/other.txt": ["admin"]},
+    )
+    assert text.startswith("Finding 1\nFile: ") and "\n\nFinding 2\nFile: share/other.txt" in text
+    assert "Welcome1!" not in text and "Soleil2024" not in text and "admin" not in text
+
+
+def test_the_batch_schema_asks_one_numbered_answer_each():
+    item = prompts.BATCH_SCHEMA["properties"]["verdicts"]["items"]
+    assert item["required"] == ["id", "verdict", "confidence", "reason"]
+    assert item["properties"]["verdict"] == prompts.SCHEMA["properties"]["verdict"]
