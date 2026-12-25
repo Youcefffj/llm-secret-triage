@@ -75,6 +75,8 @@ export function translator(lang) {
   };
   t.lang = lang;
   t.rule = (id) => rules[id] || id.replace(/[-_]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  // what a source knows about a file: known keys named, any other shown as it is
+  t.about = (key) => words["about." + key] ?? STRINGS.en["about." + key] ?? key;
   t.date = (iso) => {
     if (!iso) return "";
     const date = new Date(iso);

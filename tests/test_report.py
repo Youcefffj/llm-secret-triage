@@ -1,5 +1,6 @@
 import csv
 import io
+from dataclasses import replace
 
 from secret_triage import report, settle, workspace
 from secret_triage.findings import Finding
@@ -51,3 +52,15 @@ def test_in_french_the_words_and_the_separator_are_french_excels():
     table = rows(report.findings_csv([finding("Welcome1!", status="accepted")], lang="fr"), ";")
     assert table[0][:3] == ["Statut", "Source", "Fichier"]
     assert table[1][0] == "risque accepté"
+
+
+def test_what_the_sources_know_of_the_files_gets_a_column_each():
+    who = finding("Welcome1!")
+    who = replace(who, candidate=replace(
+        who.candidate, about={"created_by": "Lea Roux <lea@corp.fr>", "department": "IT"}
+    ))
+    table = rows(report.findings_csv([who, finding("Soleil2024")], lang="fr"), ";")
+    assert table[0][-2:] == ["Créé par", "department"]  # known ones named, others as they are
+    assert table[1][-2:] == ["Lea Roux <lea@corp.fr>", "IT"]
+    assert table[2][-2:] == ["", ""]  # a file the source said nothing of
+    assert len(table[0]) == len(report.COLUMNS) + 2

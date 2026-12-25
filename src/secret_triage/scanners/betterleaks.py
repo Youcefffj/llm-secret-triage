@@ -22,6 +22,7 @@ from pathlib import Path
 
 from .. import config
 from ..models import Candidate
+from ..sources import CREATED_BY, known, person
 
 # chars kept on each side of a finding, so the reviewer sees what the value belongs to
 CONTEXT_CHARS = 100
@@ -94,7 +95,7 @@ def scan_git(repo: Path, label: str) -> list[Candidate]:
 
     A finding's path is `<label>/<file>@<commit>`: the commit that added the
     value, which may have been removed since. Its context comes from the file as
-    it was in that commit.
+    it was in that commit, and its author is the one who made it.
     """
     result = subprocess.run(
         # every branch, not only the checked-out one
@@ -123,6 +124,11 @@ def scan_git(repo: Path, label: str) -> list[Candidate]:
             rule=finding["RuleID"],
             match=secret,
             context=context if context is not None else finding["Match"],
+            about=known(**{
+                CREATED_BY: person(finding.get("Author"), finding.get("Email")),
+                "commit": commit,
+                "added_at": finding.get("Date"),
+            }),
         ))
     return _one_each(found)
 

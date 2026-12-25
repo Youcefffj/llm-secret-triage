@@ -129,6 +129,9 @@ def test_the_whole_history_and_the_documents_are_read(repo, tmp_path, monkeypatc
     script = next(c for c in read_jsonl(out) if c.match == "Welcome1!")
     assert script.source == "git"
     assert '$password = "Welcome1!"' in script.context  # the file as it was in that commit
+    # who committed it, and which commit: the people to warn
+    assert script.about["created_by"] == "test <test@example.com>"
+    assert script.path.endswith("@" + script.about["commit"][:8]) and script.about["added_at"]
     assert workspace.info(out).location == str(repo)
     assert list(clones.iterdir()) == []  # every clone deleted
 

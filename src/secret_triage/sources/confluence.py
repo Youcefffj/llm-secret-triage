@@ -8,6 +8,9 @@ Each page becomes one text; its previous versions become a second one holding
 only the lines that are gone from the current page, since a password deleted
 from a page stays in its history. An error on one page, or one kind of content,
 is listed as unread and the rest of the space goes on.
+
+Who made each page, comment or attachment and who changed it last go with it,
+as far as Confluence says (an e-mail address only shows where the site lets it).
 """
 
 import io
@@ -17,7 +20,7 @@ from functools import partial
 from typing import NoReturn
 
 from .. import extract
-from . import SourceFile, web
+from . import CREATED_BY, MODIFIED_AT, MODIFIED_BY, SourceFile, known, person, web
 
 # previous versions of a page read for what was removed: the latest ones first
 MAX_VERSIONS = 20
@@ -86,34 +89,39 @@ def _space(api: web.Api, key: str) -> Iterator[SourceFile]:
     try:
         for item in _paged(api, search, {
             "cql": f'space="{key}" and type in (page, blogpost)',
-            "expand": "body.storage,version",
+            "expand": "body.storage,version,history",
             "limit": _PAGE,
         }):
             address = _web(api, item)
             body = ((item.get("body") or {}).get("storage") or {}).get("value", "")
-            yield _text(f"{address}#page", extract.storage_text(body))
+            about = _about(item)
+            yield _text(f"{address}#page", extract.storage_text(body), about)
             version = (item.get("version") or {}).get("number", 1)
             if version > 1:
                 yield SourceFile(
-                    f"{address}#history", 0, partial(_history, api, item["id"], version, body)
+                    f"{address}#history",
+                    0,
+                    partial(_history, api, item["id"], version, body),
+                    about,
                 )
     except web.WebError as error:
         yield _failed(f"{api.base}/spaces/{key}#pages", error)
     try:
         for item in _paged(api, search, {
             "cql": f'space="{key}" and type=comment',
-            "expand": "body.storage,container",
+            "expand": "body.storage,container,version,history",
             "limit": _PAGE,
         }):
             body = ((item.get("body") or {}).get("storage") or {}).get("value", "")
             page = _web(api, item.get("container") or item)
-            yield _text(f"{page}#comment-{item.get('id')}", extract.storage_text(body))
+            text = extract.storage_text(body)
+            yield _text(f"{page}#comment-{item.get('id')}", text, _about(item))
     except web.WebError as error:
         yield _failed(f"{api.base}/spaces/{key}#comments", error)
     try:
         for item in _paged(api, search, {
             "cql": f'space="{key}" and type=attachment',
-            "expand": "container,version",
+            "expand": "container,version,history",
             "limit": _PAGE,
         }):
             page = _web(api, item.get("container") or item)
@@ -121,7 +129,7 @@ def _space(api: web.Api, key: str) -> Iterator[SourceFile]:
             size = (item.get("extensions") or {}).get("fileSize") or 0
             path = f"{page}/attachments/{item.get('title', 'attachment')}"
             if download:
-                yield SourceFile(path, int(size), partial(_download, api, download))
+                yield SourceFile(path, int(size), partial(_download, api, download), _about(item))
     except web.WebError as error:
         yield _failed(f"{api.base}/spaces/{key}#attachments", error)
 
@@ -152,9 +160,30 @@ def _download(api: web.Api, address: str) -> io.BytesIO:
         return io.BytesIO(response.read(_MAX_DOWNLOAD + 1))
 
 
-def _text(path: str, text: str) -> SourceFile:
+def _about(item: dict) -> dict[str, str]:
+    """Who made `item`, who changed it last and when, whatever Confluence leaves out."""
+    history, version = _object(item.get("history")), _object(item.get("version"))
+    return known(**{
+        CREATED_BY: _who(history.get("createdBy")),
+        MODIFIED_BY: _who(version.get("by")),
+        MODIFIED_AT: version.get("when"),
+    })
+
+
+def _who(user: object) -> str:
+    """A user as "Name <email>": Cloud may hide the e-mail, Data Center gives a username."""
+    user = _object(user)
+    name = user.get("displayName") or user.get("publicName") or user.get("username")
+    return person(name, user.get("email"))
+
+
+def _object(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _text(path: str, text: str, about: dict[str, str]) -> SourceFile:
     data = text.encode("utf-8")
-    return SourceFile(path, len(data), partial(io.BytesIO, data))
+    return SourceFile(path, len(data), partial(io.BytesIO, data), about)
 
 
 def _failed(path: str, error: web.WebError) -> SourceFile:

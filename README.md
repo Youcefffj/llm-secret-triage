@@ -459,6 +459,30 @@ with 24 GB):
 - **Same caveat as the prefilter.** The corpus and the prompt come from the same
   hands. Numbers on real findings will come from reviewed scans.
 
+## Adapt it to your company
+
+Each file of `src/secret_triage/` does one job. What a team usually wants to
+change, and where:
+
+| To… | Change | How |
+|---|---|---|
+| add a column to the CSV export | `report.py` | a line in `COLUMNS`: its header in English and French, and what the cell holds |
+| keep something a source knows about each file: its owner, a department, a label | the source's module in `sources/` (`confluence.py`, `sharepoint.py`…) | a key in the `about` it gives each `SourceFile`. It follows every finding in that file, shows on the finding's page and becomes a CSV column, with nothing else to change |
+| set aside or confirm the company's own value formats: staff ids, internal tokens | nothing | **Settings › House formats**, in the application |
+| detect something else | `scanners/betterleaks.toml` | a `[[rules]]` block (a Go regular expression), and its test in `tests/test_betterleaks.py` |
+| offer another API in the model list | `config.py` | a line in `API_PRESETS` |
+| read a new kind of source | `sources/`, then `registry.py`, `workspace.py` and the Sources page | a module whose `walk()` yields `SourceFile`s, its type saved in the registry, and how a scan walks it |
+
+Who made each file and who changed it last come from Confluence, SharePoint or
+OneDrive (Microsoft Graph) and Git (the author of the commit that added the
+value), as far as each one says: a source that doesn't say leaves them empty,
+and nothing waits on them. The finding's page names them, and **Warn them by
+e-mail** opens your own mail client with a message to them, the value masked:
+the tool itself sends nothing.
+
+`uv run pytest` and `uv run ruff check .` after a change: the CI runs both on
+Windows, macOS and Linux.
+
 ## Development
 
 ```bash

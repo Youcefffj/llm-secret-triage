@@ -272,7 +272,8 @@ function FindingPage({ fingerprint, params }) {
       <div>
         <div class="comment">
           <div class="comment-head">
-            <span class="mono">${finding.path}<span class="muted"> · ${t("detail.line")} ${finding.line}</span></span>
+            <span class="mono">${/^https?:\/\//.test(finding.path)
+              ? html`<a href=${finding.path} target="_blank" rel="noopener noreferrer">${finding.path}</a>` : finding.path}<span class="muted"> · ${t("detail.line")} ${finding.line}</span></span>
             <span class="comment-side"><label class="check">
               <input type="checkbox" checked=${reveal} onChange=${(e) => setReveal(e.target.checked)} />
               ${t("common.showValues")}</label></span>
@@ -316,10 +317,16 @@ function FindingPage({ fingerprint, params }) {
             </button></li>`)}
           </ul>
         </div>
+        <${People} finding=${finding} file=${file} />
         <div class="side-section">
           <span class="side-title">${t("findings.source")}</span>
           <a class="side-value" href=${link("findings", [], { source: finding.source, status: "all" })}>${finding.source}</a>
         </div>
+        ${Object.entries(finding.about || {}).filter(([key]) => !PEOPLE.includes(key)).map(([key, value]) => html`
+          <div key=${key} class="side-section">
+            <span class="side-title">${t.about(key)}</span>
+            <span class="side-value">${key.endsWith("_at") ? t.date(value) : value}</span>
+          </div>`)}
         <div class="side-section">
           <span class="side-title">${t("detail.scan")}</span>
           <a class="side-value" href=${link("scans", [finding.scan])}>${t.date(finding.scanned_at)}</a>
@@ -341,4 +348,25 @@ function FindingPage({ fingerprint, params }) {
         </div>
       </aside>
     </div>`;
+}
+
+// who made the file and who changed it last, as its source says, and a message to them in
+// the mail client of whoever reads this: the tool itself sends nothing
+const PEOPLE = ["created_by", "modified_by"];
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+
+function People({ finding, file }) {
+  const { t } = useApp();
+  const people = PEOPLE.filter((key) => finding.about?.[key]);
+  const emails = [...new Set(people.flatMap((key) => finding.about[key].match(EMAIL) || []))];
+  const subject = t("warn.subject", { file });
+  const body = t("warn.body", { path: finding.path, rule: t.rule(finding.rule), value: finding.masked });
+  const mailto = `mailto:${emails.join(",")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  return html`<div class="side-section">
+    <span class="side-title">${t("warn.people")}</span>
+    ${people.length ? people.map((key) => html`<p key=${key} class="side-value">${finding.about[key]}
+        <span class="muted"> · ${t.about(key)}</span></p>`)
+      : html`<p class="side-value muted">${t("warn.nobody")}</p>`}
+    <a class="btn btn-sm gap-top" href=${mailto}>${t("warn.button")}</a>
+  </div>`;
 }

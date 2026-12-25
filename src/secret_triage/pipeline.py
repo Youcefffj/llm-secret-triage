@@ -6,8 +6,8 @@ the list of files that could not be read.
 """
 
 import zipfile
-from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, replace
 from functools import partial
 
 from . import extract
@@ -50,26 +50,38 @@ def run(files: Iterable[SourceFile], progress: Callable[[int], None] = lambda do
     candidates: list[Candidate] = []
     unread: list[Unread] = []
     batch: list[tuple[str, str]] = []
+    about: dict[str, Mapping[str, str]] = {}  # the batch's files the source told something of
     read = chars = 0
     for done, outcome in enumerate(_texts(files), start=1):
         progress(done)
         if isinstance(outcome, Unread):
             unread.append(outcome)
             continue
+        path, text, facts = outcome
         read += 1
-        batch.append(outcome)
-        chars += len(outcome[1])
+        batch.append((path, text))
+        if facts:
+            about[path] = facts
+        chars += len(text)
         if len(batch) >= _BATCH_FILES or chars >= _BATCH_CHARS:
-            candidates += betterleaks.scan(batch)
-            batch, chars = [], 0
+            candidates += _scanned(batch, about)
+            batch, about, chars = [], {}, 0
     if batch:
-        candidates += betterleaks.scan(batch)
+        candidates += _scanned(batch, about)
     candidates.sort(key=lambda candidate: (candidate.path, candidate.line))
     return Scan(candidates, read, unread)
 
 
-def _texts(files: Iterable[SourceFile]) -> Iterator[tuple[str, str] | Unread]:
-    """(path, text) for every file that reads, an Unread for every one that doesn't."""
+def _scanned(batch: list[tuple[str, str]], about: dict[str, Mapping[str, str]]) -> list[Candidate]:
+    """The batch through betterleaks, each finding with what the source knows of its file."""
+    return [
+        replace(c, about=dict(about[c.path])) if c.path in about else c
+        for c in betterleaks.scan(batch)
+    ]
+
+
+def _texts(files: Iterable[SourceFile]) -> Iterator[tuple[str, str, Mapping[str, str]] | Unread]:
+    """(path, text, about) for every file that reads, an Unread for every one that doesn't."""
     for file in files:
         if file.path.lower().endswith(".zip"):
             yield from _archive(file)
@@ -87,7 +99,7 @@ def _texts(files: Iterable[SourceFile]) -> Iterator[tuple[str, str] | Unread]:
             yield Unread(file.path, TOO_LARGE)
             continue
         try:
-            yield file.path, extract.text(file.path, data)
+            yield file.path, extract.text(file.path, data), file.about
         except extract.Unreadable as error:
             yield Unread(file.path, error.reason)
         # a parser choking on one broken file must not end a scan hours in
@@ -102,8 +114,12 @@ def _archive(file: SourceFile) -> Iterator[tuple[str, str] | Unread]:
             for info in archive.infolist():
                 if info.is_dir():
                     continue
+                # what is known of the zip (who put it there) holds for what's inside it
                 member = SourceFile(
-                    f"{file.path}/{info.filename}", info.file_size, partial(archive.open, info)
+                    f"{file.path}/{info.filename}",
+                    info.file_size,
+                    partial(archive.open, info),
+                    file.about,
                 )
                 if info.flag_bits & 0x1:  # bit 0: encrypted, it would ask for a password
                     yield Unread(member.path, extract.ENCRYPTED)

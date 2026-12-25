@@ -5,7 +5,8 @@ site, or a OneDrive: https://company-my.sharepoint.com/personal/jane_company_com
 and an application registered in the company's Entra ID (Azure AD), allowed to
 read sites (Sites.Read.All, or Sites.Selected for chosen sites). The tool logs
 in as that application, never as a person. Every file of every document library
-of the site is downloaded once, read, and let go.
+of the site is downloaded once, read, and let go. Who created it and who changed
+it last go with it, as Graph lists them.
 """
 
 import io
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import NoReturn
 
-from . import SourceFile, web
+from . import CREATED_BY, MODIFIED_AT, MODIFIED_BY, SourceFile, known, person, web
 
 LOGIN = "https://login.microsoftonline.com"
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -130,7 +131,24 @@ def _folder(graph: _Graph, drive: str, item: str, where: str) -> Iterator[Source
             yield from _folder(graph, drive, child["id"], address)
         elif "file" in child:
             size = int(child.get("size") or 0)
-            yield SourceFile(address, size, partial(_download, graph, drive, child))
+            yield SourceFile(address, size, partial(_download, graph, drive, child), _about(child))
+
+
+def _about(item: dict) -> dict[str, str]:
+    """Who created the file, who changed it last and when, whatever Graph leaves out."""
+    return known(**{
+        CREATED_BY: _who(item.get("createdBy")),
+        MODIFIED_BY: _who(item.get("lastModifiedBy")),
+        MODIFIED_AT: item.get("lastModifiedDateTime"),
+    })
+
+
+def _who(identity: object) -> str:
+    """Graph's identity set ({"user": {"displayName", "email"}}) as "Name <email>"."""
+    user = identity.get("user") if isinstance(identity, dict) else None
+    if not isinstance(user, dict):
+        return ""
+    return person(user.get("displayName"), user.get("email"))
 
 
 def _download(graph: _Graph, drive: str, item: dict) -> io.BytesIO:

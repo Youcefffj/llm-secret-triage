@@ -54,7 +54,10 @@ def server():
             if kind == "page":
                 items = [
                     {"id": "1", "type": "page", "_links": {"webui": "/spaces/IT/pages/1/Serveurs"},
-                     "version": {"number": 3}, "body": {"storage": {"value": PAGE_V3}}},
+                     "version": {"number": 3, "when": "2026-11-02T09:14:00.000Z",
+                                 "by": {"displayName": "Paul Martin", "email": "paul@corp.fr"}},
+                     "history": {"createdBy": {"displayName": "Lea Roux", "email": ""}},
+                     "body": {"storage": {"value": PAGE_V3}}},
                     {"id": "2", "type": "blogpost", "_links": {"webui": "/spaces/IT/blog/2"},
                      "version": {"number": 1}, "body": {"storage": {"value": "<p>rien</p>"}}},
                 ]
@@ -66,12 +69,14 @@ def server():
             if kind == "comment":
                 return {"results": [{
                     "id": "7", "body": {"storage": {"value": "<p>MDP wifi : Bonjour2025</p>"}},
+                    "history": {"createdBy": {"username": "jdupont"}},
                     "container": {"_links": {"webui": "/spaces/IT/pages/1/Serveurs"}},
                 }], "_links": {"base": base}}
             return {"results": [{
                 "id": "9", "title": "comptes.csv",
                 "_links": {"download": "/download/attachments/1/comptes.csv?version=1"},
                 "extensions": {"fileSize": 40},
+                "history": "not what Confluence sends", "version": {"by": None},
                 "container": {"_links": {"webui": "/spaces/IT/pages/1/Serveurs"}},
             }], "_links": {"base": base}}
 
@@ -130,6 +135,15 @@ def test_every_kind_of_content_of_every_space_is_read(server):
     )
     assert read(files["/spaces/IT/pages/1/Serveurs#comment-7"]) == "MDP wifi : Bonjour2025"
     assert "Marseille13!" in read(files["/spaces/IT/pages/1/Serveurs/attachments/comptes.csv"])
+
+    # who made it and who changed it last, as far as Confluence says
+    page = {"created_by": "Lea Roux", "modified_by": "Paul Martin <paul@corp.fr>",
+            "modified_at": "2026-11-02T09:14:00.000Z"}
+    assert files["/spaces/IT/pages/1/Serveurs#page"].about == page
+    assert files["/spaces/IT/pages/1/Serveurs#history"].about == page
+    assert files["/spaces/IT/pages/1/Serveurs#comment-7"].about == {"created_by": "jdupont"}
+    assert files["/spaces/IT/blog/2#page"].about == {}  # nothing said, nothing waits
+    assert files["/spaces/IT/pages/1/Serveurs/attachments/comptes.csv"].about == {}
 
 
 def test_only_the_spaces_asked_for_are_read(server):

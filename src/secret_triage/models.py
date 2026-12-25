@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 # the only two answers a candidate can get. None means nobody labelled it yet
@@ -98,6 +98,9 @@ class Candidate:
     label: str | None = None            # the truth: secret / not_secret
     label_source: str | None = None     # who said so: synthetic, human
     difficulty: str | None = None       # easy / medium / hard, false positives only
+    # what the source knows about the file: who made it, who changed it last (see
+    # sources.CREATED_BY). People to warn, not secrets: exported as they are
+    about: dict[str, str] = field(default_factory=dict)
 
     # safe to print in a report
     @property
@@ -118,7 +121,7 @@ class Candidate:
     # full record, raw val included. goes to a local file only
     def to_dict(self) -> dict:
         """The local record, raw value included. Never leaves the host."""
-        return {
+        record = {
             "id": self.id,
             "detector": self.detector,
             "source": self.source,
@@ -133,6 +136,10 @@ class Candidate:
             "label_source": self.label_source,
             "difficulty": self.difficulty,
         }
+        # only when the source said something: a corpus stays byte-identical to its seed
+        if self.about:
+            record["about"] = self.about
+        return record
 
     # same record minus the secret bits. this one can be shared
     def to_public_dict(self) -> dict:
@@ -161,6 +168,7 @@ class Candidate:
             label=record.get("label"),
             label_source=record.get("label_source"),
             difficulty=record.get("difficulty"),
+            about=dict(record.get("about") or {}),  # scans from before have none
         )
 
 

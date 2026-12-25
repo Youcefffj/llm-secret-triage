@@ -45,6 +45,9 @@ def graph(monkeypatch):
                 "/drives/d1/items/f1/children": {"value": [
                     {"id": "a", "name": "acces.txt", "file": {}, "size": 24,
                      "webUrl": f"{SITE}/Shared Documents/Compta/acces.txt",
+                     "createdBy": {"user": {"displayName": "Lea Roux", "email": "lea@corp.fr"}},
+                     "lastModifiedBy": {"application": {"displayName": "Sync"}},
+                     "lastModifiedDateTime": "2026-11-02T09:14:00Z",
                      "@microsoft.graph.downloadUrl": f"{base}/dl/a"},
                 ], "@odata.nextLink": f"{base}/drives/d1/items/f1/children?page=2"},
             }
@@ -100,7 +103,12 @@ def test_a_machine_just_started_still_asks_for_a_token(graph, monkeypatch):
 def test_every_file_of_every_library_is_read_and_a_locked_folder_listed(graph, fake_betterleaks):
     scan = pipeline.run(sharepoint.walk(SITE, "corp.onmicrosoft.com", "app-id", "s3cret"))
 
-    assert [c.path for c in scan.candidates] == [f"{SITE}/Shared Documents/Compta/acces.txt"]
+    (found,) = scan.candidates
+    assert found.path == f"{SITE}/Shared Documents/Compta/acces.txt"
+    # a change made by an application, not a person: no one to warn for it, nothing breaks
+    assert found.about == {
+        "created_by": "Lea Roux <lea@corp.fr>", "modified_at": "2026-11-02T09:14:00Z"
+    }
     assert scan.read == 2  # the second page of the folder too
     (locked,) = scan.unread
     assert (locked.path, locked.reason) == (f"{SITE}/Shared Documents/RH", pipeline.CANNOT_OPEN)

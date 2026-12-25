@@ -1,6 +1,7 @@
 import io
 import shutil
 import zipfile
+from dataclasses import replace
 from functools import partial
 
 import pytest
@@ -145,4 +146,22 @@ def test_passwords_inside_documents_are_found(tmp_path):
         ("comptes.docx", "Marseille13!"),
         ("export.csv", "Soleil2024"),
         ("old.zip/db.txt", "Hiver-2023"),
+    }
+
+
+def test_what_the_source_knows_of_a_file_follows_its_findings_zips_included(fake_betterleaks):
+    who = {"created_by": "Lea Roux <lea@corp.fr>", "modified_by": "Paul Martin"}
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        bundle.writestr("old/acces.txt", "password: Welcome1!")
+    files = [
+        replace(in_memory("share/acces.txt", b"password: Welcome1!"), about=who),
+        replace(in_memory("share/pack.zip", buffer.getvalue()), about=who),
+        in_memory("share/other.txt", b"password: Welcome1!"),  # the source said nothing
+    ]
+    found = {c.path: c.about for c in pipeline.run(files).candidates}
+    assert found == {
+        "share/acces.txt": who,
+        "share/pack.zip/old/acces.txt": who,
+        "share/other.txt": {},
     }

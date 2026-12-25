@@ -599,6 +599,7 @@ def _finding(finding: findings.Finding) -> dict:
         "value": candidate.match,
         "masked": candidate.match_masked,
         "context": candidate.context,
+        "about": candidate.about,
         "kept": finding.kept,
         "dropped_by": finding.dropped_by,
         "status": finding.status,
