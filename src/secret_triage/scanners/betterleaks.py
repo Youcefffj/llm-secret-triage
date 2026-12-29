@@ -30,8 +30,8 @@ CONTEXT_CHARS = 100
 # the password rules, on top of betterleaks' own (see the file for why)
 _CONFIG = Path(__file__).with_name("betterleaks.toml")
 
-# that file's wide net: every word shaped like a password, label or not. A very
-# random one is a random string, settled without a model; the rest is the model's
+# that file's wide net: every word shaped like a password, label or not, a very random
+# one under its own name. The model decides them all
 PASSWORD_SHAPED = "password-shaped"
 RANDOM_STRING = "random-string"
 WIDE_NET = (PASSWORD_SHAPED, RANDOM_STRING)

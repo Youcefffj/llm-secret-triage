@@ -16,14 +16,15 @@ def found(rule: str, match: str = "Soleil2024", detector: str = "betterleaks") -
         ("url-credentials", settle.LABEL),
         ("aws-access-token", settle.FORMAT),
         ("private-key", settle.FORMAT),
-        ("random-string", settle.RANDOM),
     ],
 )
-def test_a_label_a_key_format_or_a_random_string_is_confirmed_without_a_model(rule, by):
+def test_a_label_or_a_key_format_is_confirmed_without_a_model(rule, by):
     assert settle.settle(found(rule)) == settle.Settled("secret", by)
 
 
-@pytest.mark.parametrize("rule", ["password-shaped", "generic-api-key", "generic-password"])
+@pytest.mark.parametrize(
+    "rule", ["password-shaped", "random-string", "generic-api-key", "generic-password"]
+)
 def test_a_generic_rule_or_the_wide_net_leaves_it_to_the_model(rule):
     assert settle.settle(found(rule)) is None
 

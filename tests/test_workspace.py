@@ -85,7 +85,7 @@ def test_what_is_settled_without_a_model_is_not_sent_and_a_value_goes_once(
     source = tmp_path / "scan.jsonl"
     write_jsonl(source, [
         candidate(1, "Welcome1!", rule="password-assignment"),   # beside its label
-        candidate(2, "K7#vQ9!mR2$wX4", rule="random-string"),
+        candidate(2, "K7#vQ9!mR2$wX4", rule="random-string"),       # very random: asked
         candidate(3, "AKIAZ7XQ4M2WJ8RTPLKD", rule="aws-access-token"),  # a key's own format
         candidate(4, "F63371x"),                                  # a house format
         candidate(5, "Soleil2024"),
@@ -93,7 +93,9 @@ def test_what_is_settled_without_a_model_is_not_sent_and_a_value_goes_once(
         candidate(7, "Xk9vT2qLm8Rp4Zw7", rule="generic-api-key"),
     ])
     started = workspace.start_triage(source, fake_provider([]), exposure="clear")
-    assert [c.id for c in started.to_send] == ["0000000000000005", "0000000000000007"]
+    assert [c.id for c in started.to_send] == [
+        "0000000000000002", "0000000000000005", "0000000000000007"
+    ]
 
 
 def test_the_latest_run_is_the_newest_on_that_very_file(tmp_path, data_folder):

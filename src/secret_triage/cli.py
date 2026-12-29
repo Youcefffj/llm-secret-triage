@@ -73,7 +73,6 @@ def _scan(args: argparse.Namespace) -> int:
 _SETTLED_BY = {
     settle.FORMAT: "known format",
     settle.LABEL: "next to its label",
-    settle.RANDOM: "random string",
     settle.HOUSE: "house format",
 }
 

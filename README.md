@@ -17,7 +17,7 @@ This repository contains:
   from a seed;
 - a wide net: every word shaped like a password is a finding, label or not;
 - what needs no model settled without one: a key in its provider's format, a
-  password beside its label, a very random string, a company's own formats;
+  password beside its label, a company's own formats;
 - a deterministic prefilter that drops the findings which cannot be a
   credential, reading the value alone, and a command that measures what it drops;
 - a triage layer: a model reads each remaining finding in its context and says
@@ -194,7 +194,10 @@ formats, plus five of this tool's:
   codes, ids): there the wide net is left out, and the other rules stay;
 - among those words, a very random one is a *random string*: under 1.5
   characters per token of GPT-4's tokenizer (a word gives 3 to 4), high entropy,
-  and lower case, upper case, digit and symbol all there.
+  and lower case, upper case, digit and symbol all there. The model decides it
+  too: it is a real key or password 74 % of the time on the labelled corpus, but
+  3 times in 79 in real documents, where link tokens and encoded data look the
+  same.
 
 The prefilter then sets aside what cannot be a secret, `changeme` here, and
 what can be settled without a model is:
@@ -203,14 +206,12 @@ what can be settled without a model is:
 |---|---|---|
 | a key in its provider's own format | a secret, *known format* | 84 %: the rest are retired keys still quoted in a changelog |
 | a password beside its label, or in a URL | a secret, *next to its label* | 77 % |
-| a random string | a secret, *random string* | 36 %: signatures and public keys look the same, check them |
 | a value of a house format | what the company said | |
-| anything else: a generic rule, the wide net | left to the model | |
+| anything else: a generic rule, the wide net, a random string | left to the model | |
 
 Entropy and tokens can't set a word aside as surely not a password: on 7,224
 common human passwords, any threshold that saves model calls loses 13 % to 99 %
-of them (`Soleil2024` reads like a word). On a real share of 10,000 files the
-wide net found 2,821 words for the model, 1,820 distinct values, in 49 s.
+of them (`Soleil2024` reads like a word).
 
 Each finding keeps the 100 characters before and after the value; in a
 document, its line number is the one in the extracted text.
@@ -577,7 +578,7 @@ flagged, by what decided: format 22 (22 right), label 223 (89 right), model 4492
   26 of 26. Next to its label: 70 of 76 in documents, but 89 of 223 in code, where
   `password = os.getenv(...)` and test values sit next to the word. A random
   string: 67 of 84 in code, 3 of 79 in documents, most of them the link tokens
-  of one web page.
+  of one web page, so it goes to the model now: some 80 calls more.
 - **The wide net costs model time.** GovDocs1 zip 000 leaves 53,413 values for
   the model, most of them from a few data files; CredData's 300 files, 6,328.
   Gemma 4 12B answers about one every 3 seconds here with 4 in flight: some 5

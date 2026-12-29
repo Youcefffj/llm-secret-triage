@@ -52,8 +52,9 @@ keywords = ["://"]
 # so a password in a table without its label is seen too ("Gmail  jean  Soleil2024").
 # Shaped like a password: letters with a symbol (6 chars on) or with digits (8 on).
 # The two rules below take the same words and split them: what is very random goes
-# to random-string, which is settled without a model; the rest to password-shaped,
-# which the model decides. Their filters say which words are left out, and the two
+# to random-string, the rest to password-shaped, and the model decides both: the name
+# tells it, and whoever reads the finding, which it is. Their filters say which words
+# are left out, and the two
 # lists must stay alike: a hex string or a UUID (hashes, ids), a web address, a path,
 # an e-mail address, a file name. password-shaped also leaves numbers out (1.4e+03,
 # -0.12, 3,5): in a data file they are most of what it would send to the model. A $
@@ -87,8 +88,9 @@ len(s) > 64
 
 # Very random: few characters per token of GPT-4's tokenizer (under 1.5, where a
 # word gives 3 to 4), high entropy, and lower case, upper case, digit and symbol
-# all there. Measured on the labelled corpus, 74% of what this keeps is a real key
-# or password: the rest is encoded text, signatures, public keys.
+# all there. Measured, what this keeps is a real key or password 74% of the time on
+# the labelled corpus, 67 of 84 in CredData's code, 3 of 79 in GovDocs1's documents,
+# where link tokens and encoded data look the same.
 [[rules]]
 id = "random-string"
 description = "Very random string, with no label"

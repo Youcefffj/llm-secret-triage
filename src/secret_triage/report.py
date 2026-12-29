@@ -33,9 +33,9 @@ _STATUS = {
 }
 _BY = {
     "en": {"model": "model", settle.FORMAT: "known format", settle.LABEL: "next to its label",
-           settle.RANDOM: "random string", settle.HOUSE: "house format"},
+           settle.HOUSE: "house format"},
     "fr": {"model": "modèle", settle.FORMAT: "format connu", settle.LABEL: "à côté de son libellé",
-           settle.RANDOM: "chaîne aléatoire", settle.HOUSE: "format maison"},
+           settle.HOUSE: "format maison"},
 }
 
 
