@@ -189,7 +189,9 @@ formats, plus five of this tool's:
 - the wide net: every word shaped like a password, label or not (letters with
   digits, 8 characters on, or with a symbol, 6 on), so a password in a table
   without its label (`Gmail  jean  Soleil2024`) is seen too. Hex strings and
-  UUIDs, paths, web and e-mail addresses and file names are left out;
+  UUIDs, numbers (`1.43e+03`), paths, web and e-mail addresses and file names
+  are left out. A file where it finds more than 200 values is data (figures,
+  codes, ids): there the wide net is left out, and the other rules stay;
 - among those words, a very random one is a *random string*: under 1.5
   characters per token of GPT-4's tokenizer (a word gives 3 to 4), high entropy,
   and lower case, upper case, digit and symbol all there.

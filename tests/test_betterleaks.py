@@ -3,6 +3,7 @@ import shutil
 
 import pytest
 
+from secret_triage.models import Candidate
 from secret_triage.scanners import betterleaks
 
 # the real binary is optional: everything but the last tests runs on a hand-made report
@@ -223,6 +224,41 @@ def test_the_wide_net_finds_a_password_with_no_label_and_leaves_hashes_paths_and
         ("password-shaped", "Bienvenue-7781"),  # the dot ending the sentence left out
         ("random-string", "K7#vQ9!mR2$wX4"),
     }
+
+
+def test_in_a_data_file_the_wide_net_is_left_out_and_the_other_rules_stay():
+    def found(path, rule, value, line):
+        return Candidate(f"{path}{line}", "betterleaks", "filesystem", path, line, rule, value, "")
+
+    limit = betterleaks.WIDE_NET_PER_FILE
+    data = [found("data.csv", "password-shaped", f"E{n:07d}x", n) for n in range(limit + 1)]
+    data.append(found("data.csv", "password-assignment", "Soleil2024", limit + 5))
+    notes = [found("notes.txt", "password-shaped", f"Code{n:04d}", n) for n in range(limit)]
+    kept = betterleaks._one_each(data + notes)
+    assert [c.match for c in kept if c.path == "data.csv"] == ["Soleil2024"]
+    assert len([c for c in kept if c.path == "notes.txt"]) == limit  # at the limit, all stay
+
+
+@needs_betterleaks
+def test_a_town_called_pass_in_a_table_is_no_label():
+    candidates = betterleaks.scan([(
+        "doc0",
+        "OR | JOSEPHINE | GRANTS PASS | 97528 | 0\nE0014544|by-pass|bypass|\n"
+        "Login | Password | Welcome1!\npass: Soleil2024\n",
+    )])
+    assert {(c.rule, c.match) for c in candidates if c.rule == "password-assignment"} == {
+        ("password-assignment", "Welcome1!"),
+        ("password-assignment", "Soleil2024"),
+    }
+
+
+@needs_betterleaks
+def test_the_wide_net_takes_a_dollar_ending_a_word_and_leaves_variables_and_numbers():
+    candidates = betterleaks.scan([(
+        "doc0",
+        "file server: admin / Liberty$\n$HOMEDIR ${DB_PASS} 1.433646e+03 -0.119537E-08\n",
+    )])
+    assert {(c.rule, c.match) for c in candidates} == {("password-shaped", "Liberty$")}
 
 
 @needs_betterleaks

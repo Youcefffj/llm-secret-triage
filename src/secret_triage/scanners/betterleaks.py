@@ -35,6 +35,11 @@ _CONFIG = Path(__file__).with_name("betterleaks.toml")
 PASSWORD_SHAPED = "password-shaped"
 RANDOM_STRING = "random-string"
 WIDE_NET = (PASSWORD_SHAPED, RANDOM_STRING)
+# a file where the wide net finds more values than this is data: figures, codes, ids. Its
+# wide-net values are left out, what the other rules find in it stays. Measured on a
+# thousand GovDocs1 documents, 53,413 values for the model became 10,107, and on 300
+# CredData files 6,328 became 4,238, no secret of either lost (at 100, CredData lost 20)
+WIDE_NET_PER_FILE = 200
 
 # that file's other rules: the value they give has its label and quotes left out
 OWN_RULES = frozenset(
@@ -180,7 +185,7 @@ def _rank(rule: str) -> int:
 
 
 def _one_each(found: Iterable[Candidate]) -> list[Candidate]:
-    """One finding per value and file, in path order.
+    """One finding per value and file, in path order, the wide net's left out of data files.
 
     Two rules on the same line whose values hold one another saw the same thing:
     the password rule's Welcome3! and the generic rule's “Welcome3!” are one thing
@@ -197,9 +202,15 @@ def _one_each(found: Iterable[Candidate]) -> list[Candidate]:
         if not any(value in other.match or other.match in value for other in here):
             here.append(candidate)
             seen.add((candidate.path, value))
+    one_each = [candidate for here in kept.values() for candidate in here]
+    wide: dict[str, int] = {}
+    for candidate in one_each:
+        if candidate.rule in WIDE_NET:
+            wide[candidate.path] = wide.get(candidate.path, 0) + 1
+    data = {path for path, count in wide.items() if count > WIDE_NET_PER_FILE}
     # betterleaks reports in whatever order its workers finish
     return sorted(
-        (candidate for here in kept.values() for candidate in here),
+        (c for c in one_each if not (c.rule in WIDE_NET and c.path in data)),
         key=lambda candidate: (candidate.path, candidate.line),
     )
 

@@ -14,14 +14,16 @@ useDefault = true
 # the label (password, pwd, mdp, mot de passe, passwort, contraseña...), up to 30
 # chars of words for "MDP wifi :" or "Mot de passe du réseau invité :", then
 # = : => -> → – | or a tab, then the value, its quotes left out (Word puts « » and “ ”).
-# | and tab are table cells: "Password | Welcome1!" once the table is text.
+# | and tab are table cells: "Password | Welcome1!" once the table is text. Only after
+# a whole label: "GRANTS PASS | 97528" is a town in a table, and a table's header
+# already comes out as "Pass: Welcome1!" next to each cell.
 # pwd, mdp, pw and pass must be words of their own: not in bypass or cmdpath, nor in
 # "passé" (Go's \b is ASCII only and would see a boundary before the é).
 # The value never starts with =, so mdp==mdp1 is a comparison, not a password
 [[rules]]
 id = "password-assignment"
 description = "Password written next to its label"
-regex = '''(?i)(?:(?:passw(?:or)?d|passwort|passphrase|passcode|mot.?de.?passe|contrase[ñn]a|senha|wachtwoord|code.?d.?acc[eè]s)(?:[\p{L}\p{N}_ '’-]|\.[\p{L}\p{N}]){0,30}?|(?:^|[^\p{L}\p{N}])(?:pwd|mdp|pass|pw)(?:[ _.'’-](?:[\p{L}\p{N}_ '’-]|\.[\p{L}\p{N}]){0,30}?)?)["']?\s*(?:=>|->|→|[:=|–—]|\t)\s*["'`«“‘„]?\s*([^\s"'`;,<>«»“”‘’„=][^\s"'`;,<>«»“”‘’„]{3,})'''
+regex = '''(?i)(?:(?:passw(?:or)?d|passwort|passphrase|passcode|mot.?de.?passe|contrase[ñn]a|senha|wachtwoord|code.?d.?acc[eè]s)(?:[\p{L}\p{N}_ '’-]|\.[\p{L}\p{N}]){0,30}?["']?\s*(?:=>|->|→|[:=|–—]|\t)|(?:^|[^\p{L}\p{N}])(?:pwd|mdp|pass|pw)(?:[ _.'’-](?:[\p{L}\p{N}_ '’-]|\.[\p{L}\p{N}]){0,30}?)?["']?\s*(?:=>|->|→|[:=–—]))\s*["'`«“‘„]?\s*([^\s"'`;,<>«»“”‘’„=][^\s"'`;,<>«»“”‘’„]{3,})'''
 secretGroup = 1
 keywords = ["pass", "pwd", "mdp", "pw", "contrase", "senha", "wachtwoord", "code"]
 
@@ -53,7 +55,10 @@ keywords = ["://"]
 # to random-string, which is settled without a model; the rest to password-shaped,
 # which the model decides. Their filters say which words are left out, and the two
 # lists must stay alike: a hex string or a UUID (hashes, ids), a web address, a path,
-# an e-mail address, a file name. A word ends at a space, a quote, = : ; , brackets,
+# an e-mail address, a file name. password-shaped also leaves numbers out (1.4e+03,
+# -0.12, 3,5): in a data file they are most of what it would send to the model. A $
+# is a symbol, but not where it starts a variable ($HOME, ${DB}): Liberty$ is a
+# password. A word ends at a space, a quote, = : ; , brackets,
 # | or a typographic sign, and never on a dot: the one that ends a sentence.
 # Any other rule on the same value wins (betterleaks keeps the most specific): the
 # defaults are at 100, the generic ones under 0.
@@ -65,11 +70,12 @@ secretGroup = 1
 specificity = -1000
 filter = '''
 let s = finding["secret"];
-let symbol = s matches `[^\p{L}\p{N}_\-./\\$%{}]`;
+let symbol = s matches `[^\p{L}\p{N}_\-./\\$%{}]` || s matches `.\$(?:[^{]|$)`;
 let digit = s matches `[0-9]`;
 len(s) > 64
 || !(s matches `\p{L}`)
 || !((symbol && len(s) >= 6) || (digit && len(s) >= 8))
+|| s matches `^[-+]?(?:[0-9]*[.,][0-9]+(?:[eEdD][-+]?[0-9]+)?|[0-9]+[eEdD][-+][0-9]+)$`
 || s matches `^[0-9a-fA-F-]{16,}$`
 || s matches `^(?i)(?:https?|ftp|file|www\.)`
 || s matches `[/\\]`
