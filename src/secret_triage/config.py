@@ -38,6 +38,11 @@ def corpus_dir() -> Path:
     return data_dir() / "corpus"
 
 
+# what the corpora are built from, downloaded once: GovDocs1's zips, CredData's checkout
+def corpus_cache() -> Path:
+    return corpus_dir() / "cache"
+
+
 # programs the tool fetches itself: betterleaks
 def tools_dir() -> Path:
     return data_dir() / "bin"

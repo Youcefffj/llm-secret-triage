@@ -155,14 +155,28 @@ def test_with_triage_each_candidate_ends_where_the_layers_put_it():
         candidate("Hiver-2023", LABEL_SECRET),  # sent, the call failed
         candidate("Bonjour2025", LABEL_SECRET),  # sent, the run stopped before it
     )
-    sent = {secret.id, sha.id, failed.id, unsent.id}
     verdicts = [
         verdict(secret.id, LABEL_SECRET),
         verdict(sha.id, LABEL_NOT_SECRET),
         verdict(failed.id, None),  # no answer: kept for a human, so counted as flagged
     ]
-    scores = metrics.with_triage([secret, sha, placeholder, failed, unsent], sent, verdicts)
+    scores = metrics.with_triage([secret, sha, placeholder, failed, unsent], verdicts)
     assert scores == metrics.Scores(true_positives=2, true_negatives=2)
+
+
+def test_a_settled_finding_and_a_value_asked_elsewhere_count_as_decided():
+    def found(id_, rule, match, label):
+        return Candidate(id_, "betterleaks", "filesystem", "a.txt", 1, rule, match, match,
+                         label=label)
+
+    labelled = found("1", "password-assignment", "Welcome1!", LABEL_SECRET)  # settled: label
+    asked = found("2", "password-shaped", "Soleil2024", LABEL_SECRET)
+    again = found("3", "password-shaped", "Soleil2024", LABEL_SECRET)  # same value, not asked
+    calls = metrics.final_calls([labelled, asked, again], [verdict("2", LABEL_SECRET)])
+    assert calls == {"1": LABEL_SECRET, "2": LABEL_SECRET, "3": LABEL_SECRET}
+    assert metrics.with_triage([labelled, asked, again], [verdict("2", LABEL_SECRET)]) == (
+        metrics.Scores(true_positives=3)
+    )
 
 
 def test_latency_is_read_on_the_second_half_of_the_batch():

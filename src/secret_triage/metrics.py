@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from . import prefilter
+from . import prefilter, settle
 from .models import (
     DIFFICULTY_EASY,
     DIFFICULTY_HARD,
@@ -179,25 +179,55 @@ def scanner_alone(candidates: Iterable[Candidate]) -> Scores:
     return score((LABEL_SECRET, c.label) for c in candidates if c.label is not None)
 
 
-def with_triage(
-    candidates: Iterable[Candidate], sent: set[str], verdicts: Iterable[Verdict]
-) -> Scores:
-    """The scanner, then the prefilter, then the model: what each labelled candidate becomes.
+def final_calls(
+    candidates: Iterable[Candidate],
+    verdicts: Iterable[Verdict],
+    *,
+    include_dropped: bool = False,
+    house: Sequence[settle.HouseFormat] = (),
+) -> dict[str, str | None]:
+    """What each candidate ends as once every layer has had its say, by id.
 
-    Not sent to the model, it was dropped by the prefilter: not_secret. Sent with no
-    usable answer: secret, since a failed call never hides a finding from a human.
-    Sent with no verdict at all (the run was cut short): left out.
+    Dropped by the prefilter: not_secret. Settled without a model: what settle says.
+    Else the model's answer for it, or for the same value elsewhere, since a value is
+    asked once. An answer with no usable verdict: secret, since a failed call never
+    hides a finding from a human. No answer at all (the run was cut short): None.
     """
-    answers = {verdict.candidate_id: verdict for verdict in verdicts}
-    calls = []
+    candidates = list(candidates)
+    by_id = {verdict.candidate_id: verdict for verdict in verdicts}
+    by_value: dict[str, Verdict] = {}
     for candidate in candidates:
-        if candidate.label is None:
-            continue
-        if candidate.id not in sent:
-            calls.append((LABEL_NOT_SECRET, candidate.label))
-        elif candidate.id in answers:
-            calls.append((answers[candidate.id].verdict or LABEL_SECRET, candidate.label))
-    return score(calls)
+        if candidate.id in by_id:
+            by_value.setdefault(candidate.match, by_id[candidate.id])
+    calls: dict[str, str | None] = {}
+    for candidate in candidates:
+        settled = settle.settle(candidate, house)
+        if not (include_dropped or prefilter.decide(candidate.match).kept):
+            calls[candidate.id] = LABEL_NOT_SECRET
+        elif settled is not None:
+            calls[candidate.id] = settled.verdict
+        else:
+            answer = by_id.get(candidate.id) or by_value.get(candidate.match)
+            calls[candidate.id] = (answer.verdict or LABEL_SECRET) if answer else None
+    return calls
+
+
+def with_triage(
+    candidates: Iterable[Candidate],
+    verdicts: Iterable[Verdict],
+    *,
+    include_dropped: bool = False,
+    house: Sequence[settle.HouseFormat] = (),
+) -> Scores:
+    """The scanner, then the prefilter, settle and the model: what each labelled candidate becomes.
+
+    A candidate nobody answered for (the run was cut short) is left out.
+    """
+    candidates = list(candidates)
+    calls = final_calls(candidates, verdicts, include_dropped=include_dropped, house=house)
+    return score(
+        (calls[c.id], c.label) for c in candidates if c.label is not None and calls[c.id]
+    )
 
 
 @dataclass(frozen=True)

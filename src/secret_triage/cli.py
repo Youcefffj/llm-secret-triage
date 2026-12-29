@@ -9,8 +9,11 @@ from pathlib import Path
 
 from . import (
     __version__,
+    answers,
     config,
+    creddata,
     doctor,
+    govdocs,
     labeler,
     metrics,
     prefilter,
@@ -78,6 +81,96 @@ _SETTLED_BY = {
 def _progress(done: int) -> None:
     if done % 100 == 0:
         print(f"\r{done} files...", end="", file=sys.stderr, flush=True)
+
+
+# runs when you type: secret-triage govdocs --zips 1 --seed 1
+def _govdocs(args: argparse.Namespace) -> int:
+    if not 1 <= args.zips <= govdocs.ZIPS:
+        raise ValueError(f"--zips must be between 1 and {govdocs.ZIPS}, got {args.zips}")
+    zips = []
+    for index in range(args.zips):
+        def show(done: int, total: int, index: int = index) -> None:
+            share = f" ({done * 100 // total} %)" if total else ""
+            print(f"\rzip {index:03d}: {done >> 20} MB{share}", end="", file=sys.stderr, flush=True)
+
+        zips.append(govdocs.fetch(index, show))
+    out = config.corpus_dir() / f"govdocs1-{args.zips}-{args.seed}"
+    built = govdocs.build(zips, out, args.seed)
+    print(
+        f"\r{built.documents} documents, {built.planted} with a value planted: "
+        f"{built.secrets} passwords and keys, {built.decoys} decoys",
+        file=sys.stderr,
+    )
+    _next_steps(built.folder)
+    return 0
+
+
+# runs when you type: secret-triage creddata --files 300 --seed 1
+def _creddata(args: argparse.Namespace) -> int:
+    if args.files < 1:
+        raise ValueError(f"--files must be at least 1, got {args.files}")
+    print("building CredData with its own script, once (git, uv, a few GB for a while)...",
+          file=sys.stderr)
+    folder = creddata.fetch(jobs=args.jobs)
+    out = config.corpus_dir() / f"creddata-{args.files}-{args.seed}"
+    sampled = creddata.sample(folder, out, args.files, args.seed)
+    print(
+        f"{sampled.files} files: {sampled.secrets} credentials, {sampled.not_secrets} marked "
+        f"not one, {sampled.undecided} undecided",
+        file=sys.stderr,
+    )
+    _next_steps(sampled.folder)
+    return 0
+
+
+def _next_steps(folder: Path) -> None:
+    print("next: scan it, triage the scan, score it", file=sys.stderr)
+    print(f'  secret-triage scan "{folder / "files"}"', file=sys.stderr)
+    print("  secret-triage triage <the scan file>", file=sys.stderr)
+    print("  secret-triage score <the scan file>", file=sys.stderr)
+    print(folder)
+
+
+# runs when you type: secret-triage score <scan of a corpus>
+def _score(args: argparse.Namespace) -> int:
+    if not args.scan.is_file():
+        raise ValueError(f"no such scan file: {args.scan}")
+    root = workspace.info(args.scan).location
+    key_file = args.answers or Path(root).parent / "answers.jsonl"
+    if not key_file.is_file():
+        raise ValueError(f"no answer key at {key_file}: pass --answers")
+    key = answers.read_answers(key_file)
+    candidates = list(read_jsonl(args.scan))
+    latest = workspace.latest_run(args.scan)
+    run, verdicts = latest or (None, [])
+    result = answers.score(
+        candidates, key, root, verdicts,
+        include_dropped=bool(run and run.include_dropped), house=registry.house_formats(),
+    )
+    asked = f"{run.model}, prompt {run.prompt_version}" if run else "no model asked yet"
+    secrets = result.secrets
+    print(f"{secrets} secrets in the key, {len(key) - secrets} other answers; "
+          f"{result.candidates} findings; {asked}")
+    rows = [
+        ("scanner alone", result.scanner_precision, result.scanner_recall, result.found,
+         result.candidates),
+        ("+ every layer" if run else "+ prefilter, settle", result.precision, result.recall,
+         result.caught, result.flagged),
+    ]
+    print(f"  {'':<22} precision  recall")
+    for label, precision, recall, caught, flagged in rows:
+        print(f"  {label:<22} {precision:9.3f} {recall:7.3f}"
+              f"   ({caught} of {secrets} secrets, {flagged} flagged)")
+    if result.unanswered:
+        print(f"  {result.unanswered} findings with no answer yet: the run was cut short")
+    print("flagged, by what decided: " + ", ".join(
+        f"{by} {flagged} ({right} right)" for by, (flagged, right) in result.tiers.items()
+    ))
+    print(f"  {'kind':<22} {'label':<11} {'found':>6} {'flagged':>8} {'of':>5}")
+    for kind in result.kinds:
+        print(f"  {kind.kind:<22} {kind.label:<11} {kind.found:>6} {kind.flagged:>8} "
+              f"{kind.answers:>5}")
+    return 0
 
 
 # runs when you type: secret-triage review data/scans/share-20261013-142501.jsonl
@@ -186,7 +279,7 @@ def _triage(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("\nstopped, the answers so far are saved", file=sys.stderr)
     _print_run(
-        started.everything, started.candidates, started.to_send, verdicts, args.include_dropped
+        started.everything, started.candidates, verdicts, args.include_dropped
     )
     print(started.run)
     return status
@@ -195,7 +288,6 @@ def _triage(args: argparse.Namespace) -> int:
 def _print_run(
     everything: Sequence[Candidate],
     candidates: Sequence[Candidate],
-    to_send: Sequence[Candidate],
     verdicts: Sequence[Verdict],
     include_dropped: bool,
 ) -> None:
@@ -219,15 +311,22 @@ def _print_run(
     if timing.cost_usd is not None:
         print(f"  ${timing.cost_usd:.4f} at API prices", file=sys.stderr)
     if len(candidates) < len(everything) and verdicts:
-        # a smoke run: what the whole file would take at the same pace
-        whole = sum(include_dropped or prefilter.decide(c.match).kept for c in everything)
+        # a smoke run: what the whole file would take at the same pace. Asked once a value,
+        # and never what the prefilter drops or what settles without a model
+        house = registry.house_formats()
+        whole = len({
+            c.match for c in everything
+            if (include_dropped or prefilter.decide(c.match).kept) and not settle.settle(c, house)
+        })
         estimate = timing.wall_seconds * whole / len(verdicts)
         print(f"  the whole file: {whole} to send, about {_duration(estimate)}", file=sys.stderr)
     if any(candidate.label is not None for candidate in candidates):
-        sent = {candidate.id for candidate in to_send}
+        after = metrics.with_triage(
+            candidates, verdicts, include_dropped=include_dropped, house=registry.house_formats()
+        )
         rows = [
             ("scanner alone", metrics.scanner_alone(candidates)),
-            ("+ prefilter + model", metrics.with_triage(candidates, sent, verdicts)),
+            ("+ prefilter + model", after),
         ]
         print("                          precision  recall     f1", file=sys.stderr)
         for label, scores in rows:
@@ -389,6 +488,45 @@ def main(argv: list[str] | None = None) -> int:
     )
     # remember which function runs this subcommand
     corpus.set_defaults(handler=_corpus)
+
+    govdocs_command = subcommands.add_parser(
+        "govdocs",
+        help="build a share of real GovDocs1 documents, made-up passwords and decoys planted "
+        "in some, and its answer key (downloads 490 MB a zip, once)",
+    )
+    govdocs_command.add_argument(
+        "--zips", type=int, default=1, help="how many of its thousand-document zips (default: 1)"
+    )
+    govdocs_command.add_argument(
+        "--seed", type=int, default=1, help="seed of what is planted where (default: 1)"
+    )
+    govdocs_command.set_defaults(handler=_govdocs)
+
+    creddata_command = subcommands.add_parser(
+        "creddata",
+        help="build Samsung's CredData with its own script (git and uv needed, once), then a "
+        "share of a sample of its files and their answer key",
+    )
+    creddata_command.add_argument(
+        "--files", type=int, default=300, help="how many of its files (default: 300)"
+    )
+    creddata_command.add_argument(
+        "--seed", type=int, default=1, help="seed of the sample (default: 1)"
+    )
+    creddata_command.add_argument(
+        "--jobs", type=int, default=4, help="repositories fetched at once (default: 4)"
+    )
+    creddata_command.set_defaults(handler=_creddata)
+
+    score_command = subcommands.add_parser(
+        "score",
+        help="score a scan of a corpus, and its latest triage, against the corpus's answer key",
+    )
+    score_command.add_argument("scan", type=Path, help="scan file of a corpus's files/ folder")
+    score_command.add_argument(
+        "--answers", type=Path, help="answer key (default: answers.jsonl next to files/)"
+    )
+    score_command.set_defaults(handler=_score)
 
     scan = subcommands.add_parser(
         "scan",

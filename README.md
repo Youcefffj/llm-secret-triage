@@ -462,6 +462,131 @@ with 24 GB):
 - **Same caveat as the prefilter.** The corpus and the prompt come from the same
   hands. Numbers on real findings will come from reviewed scans.
 
+## Corpora made of real files
+
+The synthetic corpus guards against regressions, but its values and their
+surroundings come from the same hands as the rules. Two corpora made of real
+files measure the tool the way it is used: a folder goes in, the scan and the
+triage run as on a share, and `score` compares what came out with an answer key,
+`answers.jsonl`, one line per value with its file and what it is. Recall counts
+every secret of the key, those the scanner never saw included. A finding no answer
+covers is counted as not a secret. Both are built on this machine, in the data
+folder's `corpus/`, and never go into git.
+
+```bash
+secret-triage govdocs --zips 1 --seed 1        # or: secret-triage creddata --files 300 --seed 1
+secret-triage scan <the corpus>/files
+secret-triage triage <the scan file>           # optional: score works on the scan alone too
+secret-triage score <the scan file>
+```
+
+### GovDocs1, with made-up passwords planted
+
+[GovDocs1](https://digitalcorpora.org/corpora/files/) is about a million documents
+gathered from US government web sites, free to redistribute: Word, Excel,
+PowerPoint, PDF, web pages, text, as people wrote them, data files included. It
+comes in zips of a thousand documents (490 MB each, downloaded once). `govdocs`
+copies every document of the zips asked for, and plants values in some of those
+with 200 to 100,000 characters of text: 10% get a made-up password or key, 6% a
+decoy only, and 3 in 10 of the first get a decoy too. A planted document keeps its
+text and its number, and is saved again as `.txt`, `.docx`, `.xlsx`, `.csv` or
+`.html`. A password is written down in one of ten ways: next to its label in
+English or French, in a sentence in either, as `system: user / password`, as a
+Wi-Fi key, inside a URL, on the line under its account, in a table of accounts,
+or as a token in GitHub's or Slack's format. Most are a word and a year, some
+random, some three words. The decoys are shaped like passwords and aren't: a
+contract, a docket, a serial, a version, a user name, a ticket, an invoice, a part
+number, each after its own words. The same zips and seed build the same corpus,
+byte for byte. A password isn't expected in public government documents, but
+isn't ruled out: what no answer covers counts as not a secret.
+
+Zip 000, seed 1: 981 documents, 157 with a value planted, 108 passwords and keys,
+87 decoys.
+
+```
+108 secrets in the key, 87 other answers; 12084 findings; no model asked yet
+                         precision  recall
+  scanner alone              0.009   1.000   (108 of 108 secrets, 12084 flagged)
+  + prefilter, settle        0.009   1.000   (108 of 108 secrets, 11887 flagged)
+flagged, by what decided: format 4 (4 right), label 76 (70 right), model 11728 (31 right), random 79 (3 right)
+  kind                   label        found  flagged    of
+  key                    secret           4        4     4
+  label                  secret          18       18    18
+  label-fr               secret          16       16    16
+  login                  secret          12       12    12
+  next-line              secret           6        6     6
+  sentence               secret          11       11    11
+  sentence-fr            secret           3        3     3
+  table                  secret          26       26    26
+  url                    secret           7        7     7
+  wifi                   secret           5        5     5
+  decoy-contract         not_secret       9        9     9
+  ...
+```
+
+### CredData
+
+[CredData](https://github.com/Samsung/CredData) (Samsung, Apache-2.0) is
+credentials marked up by hand in 297 open-source repositories: 68,101 lines in
+11,565 files, 15,758 marked as credentials (T), 48,261 as not (F), 4,082
+undecided (X, left out of every count). Its own script builds it: it fetches each
+repository at the commit the markup was made on, keeps the files the markup names,
+and replaces every real credential with a made-up one of the same shape.
+`creddata` runs that script once, at a pinned commit (it needs `git` and `uv`,
+about ten minutes and a few GB the first time, 1 GB kept), then copies a sample of
+`--files` files into a corpus with their part of the markup. A finding is matched
+to the markup by its line, and by its value where the markup gives one. Its
+credentials are wider than passwords: keys, tokens, private keys, nonces, UUIDs
+used as keys. Its 80-odd categories are grouped in six families.
+
+300 files, seed 1: 502 credentials, 1,065 marked as not one, 139 undecided.
+
+```
+502 secrets in the key, 1204 other answers; 4869 findings; no model asked yet
+                         precision  recall
+  scanner alone              0.086   0.566   (284 of 502 secrets, 4869 flagged)
+  + prefilter, settle        0.087   0.566   (284 of 502 secrets, 4821 flagged)
+flagged, by what decided: format 22 (22 right), label 223 (89 right), model 4492 (242 right), random 84 (67 right)
+  kind                   label        found  flagged    of
+  in a URL or a header   secret           8        8    11
+  key, token, secret     secret         123      123   157
+  nonce, salt            secret          28       28    34
+  password               secret          87       87    94
+  private key            secret          14       14    14
+  uuid                   secret          24       24   192
+  in a URL or a header   not_secret       2        1    26
+  key, token, secret     not_secret      57       57   775
+  nonce, salt            not_secret       0        0     6
+  password               not_secret     122      118   248
+  private key            not_secret       1        1     1
+  uuid                   not_secret       0        0     9
+```
+
+### What they say so far
+
+- **The scanner misses next to nothing it looks for.** Every planted password
+  and key in GovDocs1. In CredData, 87 of 94 passwords, all 14 private keys, 123
+  of 157 keys, tokens and secrets. UUIDs are left out on purpose (24 of 192):
+  most UUIDs are ids, and the wide net passes over them.
+- **They found three faults, now fixed.** A password ending in `$` (`Liberty$`)
+  was missed: the `$` was taken for the start of a variable. Numbers
+  (`1.433646e+03`) were 76% of what a thousand documents sent to the model. And
+  a town called *Pass* in a table (`GRANTS PASS | 97528`) read as a password
+  label: `|` now only follows a whole label.
+- **What settles without a model is right where it is narrow.** Known formats:
+  26 of 26. Next to its label: 70 of 76 in documents, but 89 of 223 in code, where
+  `password = os.getenv(...)` and test values sit next to the word. A random
+  string: 67 of 84 in code, 3 of 79 in documents, most of them the link tokens
+  of one web page.
+- **The wide net costs model time.** GovDocs1 zip 000 leaves 53,413 values for
+  the model, most of them from a few data files; CredData's 300 files, 6,328.
+  Gemma 4 12B answers about one every 3 seconds here with 4 in flight: some 5
+  hours for the CredData sample, two days for a GovDocs1 zip. Hence the limit:
+  a file where the wide net finds more than 200 values is data, and only the
+  other rules read it. That leaves 10,107 values for GovDocs1 and 4,238 for
+  CredData, with no secret of either lost (at 100, CredData lost 20). The
+  model's own numbers on these corpora come next.
+
 ## Adapt it to your company
 
 Each file of `src/secret_triage/` does one job. What a team usually wants to
