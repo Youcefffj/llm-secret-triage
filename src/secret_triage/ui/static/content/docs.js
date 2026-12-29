@@ -300,6 +300,7 @@ export const ARTICLES = [
         ["table", ["Status", "Meaning"], [
           ["New", "Nobody has looked at it yet."],
           ["Confirmed", "A real secret, still to fix."],
+          ["Sensitive", "Not a password, but data that has no business there: a bank account, personal data, an internal address. Still to deal with."],
           ["False positive", "Not a secret."],
           ["Fixed", "Was real, has been dealt with."],
           ["Risk accepted", "Real, and left as it is on purpose: say why in the note."],
@@ -308,8 +309,8 @@ export const ARTICLES = [
         ["h", "A good routine"],
         ["ol", [
           "**Ask the model** after each scan.",
-          "In **Findings**, filter on the open ones (the default). Those the model calls secrets come first, the surest first.",
-          "Open each one, look at its context, decide. Select several to decide at once.",
+          "Open **Verify**: one value at a time, shown in clear, the surest first. **Real password** (Y), **Sensitive** (S, not a password but has no business there) or **False positive** (N), and the next one comes up; **Back** (⌫) takes the last answer back. An answer holds for every file the value is in. **The rest** holds what the model turned down, to check it.",
+          "Or, in **Findings**, open each one, look at its context, decide. Select several to decide at once.",
           "Put in the note who owns it and what was done: a ticket number, a date.",
           "**Export CSV** the confirmed ones for whoever must fix them: values are masked.",
         ]],
@@ -331,6 +332,7 @@ export const ARTICLES = [
         ["table", ["Statut", "Signification"], [
           ["Nouveau", "Personne ne l'a encore regardé."],
           ["Confirmé", "Un vrai secret, encore à corriger."],
+          ["Sensible", "Pas un mot de passe, mais une donnée qui n'a rien à faire là : un compte bancaire, une donnée personnelle, une adresse interne. Reste à traiter."],
           ["Faux positif", "Pas un secret."],
           ["Corrigé", "C'était un vrai secret, c'est réglé."],
           ["Risque accepté", "Un vrai secret laissé tel quel en connaissance de cause : dites pourquoi dans la note."],
@@ -339,8 +341,8 @@ export const ARTICLES = [
         ["h", "Une bonne routine"],
         ["ol", [
           "**Demander au modèle** après chaque scan.",
-          "Dans **Trouvailles**, filtrez sur les ouvertes (le filtre par défaut). Celles que le modèle juge secrètes viennent d'abord, les plus sûres en tête.",
-          "Ouvrez chacune, regardez son contexte, décidez. Sélectionnez-en plusieurs pour décider d'un coup.",
+          "Ouvrez **Vérifier** : une valeur à la fois, affichée en clair, les plus sûres d'abord. **Vrai mot de passe** (V), **Sensible** (S, pas un mot de passe mais n'a rien à faire là) ou **Faux positif** (F), et la suivante s'affiche ; **Revenir** (⌫) annule la dernière réponse. Une réponse vaut pour tous les fichiers où la valeur apparaît. **Le reste** contient ce que le modèle a écarté, pour le contrôler.",
+          "Ou, dans **Trouvailles**, ouvrez chacune, regardez son contexte, décidez. Sélectionnez-en plusieurs pour décider d'un coup.",
           "Notez qui en est responsable et ce qui a été fait : un numéro de ticket, une date.",
           "**Exportez en CSV** les confirmées pour qui doit les corriger : les valeurs sont masquées.",
         ]],

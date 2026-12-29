@@ -6,13 +6,13 @@ import {
   Blankslate, Button, Context, ErrorNote, Icon, Loading, Rich, StatusIcon, StatusLabel, VerdictLabel,
 } from "../components/ui.js";
 
-export const STATUSES = ["new", "confirmed", "false_positive", "fixed", "accepted"];
+export const STATUSES = ["new", "confirmed", "sensitive", "false_positive", "fixed", "accepted"];
 // open: still to deal with. closed: dealt with, one way or another
-const GROUPS = { open: ["new", "confirmed"], closed: ["fixed", "accepted", "false_positive"] };
-const PRIORITY = { confirmed: 0, new: 1, accepted: 2, fixed: 3, false_positive: 4 };
+const GROUPS = { open: ["new", "confirmed", "sensitive"], closed: ["fixed", "accepted", "false_positive"] };
+const PRIORITY = { confirmed: 0, sensitive: 1, new: 2, accepted: 3, fixed: 4, false_positive: 5 };
 const PAGE_SIZE = 50;
 
-function verdictOf(finding) {
+export function verdictOf(finding) {
   if (finding.settled) return finding.settled.verdict;
   return finding.verdict ? finding.verdict.verdict || "failed" : "untriaged";
 }
@@ -22,7 +22,7 @@ function groupOf(status) {
 }
 
 // most urgent first: confirmed, then new ones the model calls secrets, surest first
-function sortFindings(list) {
+export function sortFindings(list) {
   const rank = { secret: 0, failed: 1, untriaged: 2, not_secret: 3 };
   return [...list].sort((a, b) =>
     PRIORITY[a.status] - PRIORITY[b.status]
@@ -132,6 +132,7 @@ function FindingList({ params }) {
           value=${filters.q} onInput=${(e) => setFilter({ q: e.target.value })} />
       </div>
       ${modelChosen ? html`<${Button} onClick=${askModel} title=${t("findings.askModelHelp")}>${t("findings.askModel")}</${Button}>` : null}
+      <a class="btn btn-primary" href=${link("review")}>${t("findings.verify")}</a>
       <${Button} icon="download" onClick=${exportCsv} disabled=${!shown.length} title=${t("findings.exportHelp")}>${t("findings.export")}</${Button}>
     </div>
 

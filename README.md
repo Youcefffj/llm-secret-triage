@@ -94,12 +94,13 @@ only this machine can reach it. Ctrl-C stops it.
 ```
 
 The browser opens on the application, in English or French (a switch in the
-header), light or dark. Six tabs:
+header), light or dark. Seven tabs:
 
 | Tab | What it does |
 |---|---|
 | **Overview** | what is waiting (new findings to decide on, confirmed secrets to fix), the findings by status, each source with its last scan, what is left to handle and its files not read |
-| **Findings** | every finding of every place's latest scan, open or closed: search, filter by status, source, type and the model's verdict, select several and mark them. Each finding has its own page: its context, the model's reason, a note, and its status: *new*, *confirmed*, *false positive*, *fixed*, *risk accepted*. Export the list as a CSV that opens in Excel as it is, values masked |
+| **Verify** | one value at a time, shown in clear, those called secrets first: *real password*, *sensitive* (not a password, but data that has no business there) or *false positive*, a key each, and the next one comes up. An answer holds for every file the value is in; the last one can be taken back. A second tab holds what the model turned down, to check it |
+| **Findings** | every finding of every place's latest scan, open or closed: search, filter by status, source, type and the model's verdict, select several and mark them. Each finding has its own page: its context, the model's reason, a note, and its status: *new*, *confirmed*, *sensitive*, *false positive*, *fixed*, *risk accepted*. Export the list as a CSV that opens in Excel as it is, values masked |
 | **Sources** | the places scanned again and again, saved once: a folder, a Windows share (`\\server\share`), an SMB share read over the network with an account from any system, an archive or export (OneDrive, SharePoint, Google Drive), a Confluence (Cloud or Data Center: pages, blog posts, comments, attachments, and the lines page history still keeps), a Git repository on any host or every repository of a Bitbucket (every commit of every branch), a SharePoint site, a Teams team's files or a OneDrive (through Microsoft Graph, as an application registered in Entra ID). Test the connection, *Scan now*; or scan a place once |
 | **History** | every scan: duration, files read, files not read and why, the triage run on it |
 | **Settings** | the AI model (the local model servers found on the machine, LM Studio, Ollama, llama.cpp, or Claude Code, Codex: test one on a made-up finding, pick the default), what `doctor` checks, language and theme, the data folder |

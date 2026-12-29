@@ -9,6 +9,7 @@ file follows the status, so the reviewed scans stay a labelled corpus.
 
 import hashlib
 import json
+import threading
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -21,10 +22,11 @@ from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, Verdict, read_jso
 NEW = "new"                         # nobody looked yet
 CONFIRMED = "confirmed"             # a real secret, still to fix
 FALSE_POSITIVE = "false_positive"   # not a secret
+SENSITIVE = "sensitive"             # not a password, still data that has no business there
 FIXED = "fixed"                     # was real, has been dealt with
 ACCEPTED = "accepted"               # real, and left as it is on purpose
-STATUSES = (NEW, CONFIRMED, FALSE_POSITIVE, FIXED, ACCEPTED)
-OPEN = (NEW, CONFIRMED)             # what still asks for someone's time
+STATUSES = (NEW, CONFIRMED, SENSITIVE, FALSE_POSITIVE, FIXED, ACCEPTED)
+OPEN = (NEW, CONFIRMED, SENSITIVE)  # what still asks for someone's time
 
 _LABELS = {
     NEW: None,
@@ -32,6 +34,7 @@ _LABELS = {
     FIXED: LABEL_SECRET,
     ACCEPTED: LABEL_SECRET,
     FALSE_POSITIVE: LABEL_NOT_SECRET,
+    SENSITIVE: LABEL_NOT_SECRET,    # the corpus measures passwords: this one isn't
 }
 
 
@@ -114,40 +117,46 @@ def _from_label(label: str | None) -> str:
     return {LABEL_SECRET: CONFIRMED, LABEL_NOT_SECRET: FALSE_POSITIVE}.get(label or "", NEW)
 
 
+# the UI answers each request in its own thread: one change of the states at a time
+_writing = threading.Lock()
+
+
 def set_status(marks: Iterable[str], status: str, note: str | None = None) -> int:
     """Give these findings a status, and a note if one is given. Returns how many changed."""
     if status not in STATUSES:
         raise ValueError(f"not a status: {status!r}")
-    by_mark = {finding.fingerprint: finding for finding in current()}
-    marks = list(dict.fromkeys(marks))
-    unknown = [mark for mark in marks if mark not in by_mark]
-    if unknown:
-        raise KeyError(f"no current finding {', '.join(unknown)}")
-    states = _states()
-    now = datetime.now().isoformat(timespec="seconds")
-    labels: dict[Path, dict[str, str | None]] = {}
-    for mark in marks:
-        entry = states.setdefault(mark, {})
-        entry.update(status=status, updated_at=now)
-        if note is not None:
-            entry["note"] = note
-        finding = by_mark[mark]
-        labels.setdefault(finding.scan.path, {})[finding.candidate.id] = _LABELS[status]
-    _save(states)
-    for path, changes in labels.items():
-        labeler.set_labels(path, changes)
-    return len(marks)
+    with _writing:
+        by_mark = {finding.fingerprint: finding for finding in current()}
+        marks = list(dict.fromkeys(marks))
+        unknown = [mark for mark in marks if mark not in by_mark]
+        if unknown:
+            raise KeyError(f"no current finding {', '.join(unknown)}")
+        states = _states()
+        now = datetime.now().isoformat(timespec="seconds")
+        labels: dict[Path, dict[str, str | None]] = {}
+        for mark in marks:
+            entry = states.setdefault(mark, {})
+            entry.update(status=status, updated_at=now)
+            if note is not None:
+                entry["note"] = note
+            finding = by_mark[mark]
+            labels.setdefault(finding.scan.path, {})[finding.candidate.id] = _LABELS[status]
+        _save(states)
+        for path, changes in labels.items():
+            labeler.set_labels(path, changes)
+        return len(marks)
 
 
 def set_note(mark: str, note: str) -> None:
     """Keep a note on a finding, its status untouched."""
-    finding = next((f for f in current() if f.fingerprint == mark), None)
-    if finding is None:
-        raise KeyError(f"no current finding {mark}")
-    states = _states()
-    entry = states.setdefault(mark, {"status": finding.status})
-    entry.update(note=note, updated_at=datetime.now().isoformat(timespec="seconds"))
-    _save(states)
+    with _writing:
+        finding = next((f for f in current() if f.fingerprint == mark), None)
+        if finding is None:
+            raise KeyError(f"no current finding {mark}")
+        states = _states()
+        entry = states.setdefault(mark, {"status": finding.status})
+        entry.update(note=note, updated_at=datetime.now().isoformat(timespec="seconds"))
+        _save(states)
 
 
 def _save(states: dict[str, dict]) -> None:
@@ -168,6 +177,7 @@ class Overview:
     by_source: list[tuple[str, int, int]]   # place, open, all
     by_verdict: dict[str, int]              # secret, not_secret, failed, untriaged: on open ones
     settled: dict[str, int] = field(default_factory=dict)  # open ones settled, by how
+    to_review: int = 0                      # values called secrets nobody judged yet
     trend: list[dict] = field(default_factory=list)     # one point per scan, oldest first
     unread: dict[str, int] = field(default_factory=dict)  # reason, files, over the latest scans
     places: int = 0
@@ -210,6 +220,10 @@ def overview(found: list[Finding]) -> Overview:
         ),
         by_verdict={key: verdicts[key] for key in ("secret", "not_secret", "failed", "untriaged")},
         settled=dict(Counter(f.settled.by for f in open_ones if f.settled).most_common()),
+        to_review=len({
+            f.candidate.match for f in found
+            if f.kept and f.status == NEW and verdict_of(f) == "secret"
+        }),
         trend=[
             {
                 "started_at": info.started_at,

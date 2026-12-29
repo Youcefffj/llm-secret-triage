@@ -24,9 +24,11 @@ class Column:
 
 
 _STATUS = {
-    "en": {"new": "new", "confirmed": "confirmed", "false_positive": "false positive",
+    "en": {"new": "new", "confirmed": "confirmed", "sensitive": "sensitive, not a password",
+           "false_positive": "false positive",
            "fixed": "fixed", "accepted": "risk accepted"},
-    "fr": {"new": "nouveau", "confirmed": "confirmé", "false_positive": "faux positif",
+    "fr": {"new": "nouveau", "confirmed": "confirmé", "sensitive": "sensible, pas un mot de passe",
+           "false_positive": "faux positif",
            "fixed": "corrigé", "accepted": "risque accepté"},
 }
 _BY = {

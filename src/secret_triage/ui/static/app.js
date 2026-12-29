@@ -5,6 +5,7 @@ import { Counter, Icon } from "./components/ui.js";
 import { link } from "./lib/route.js";
 import { Dashboard } from "./pages/dashboard.js";
 import { Findings } from "./pages/findings.js";
+import { Review } from "./pages/review.js";
 import { Sources } from "./pages/sources.js";
 import { Scans } from "./pages/scans.js";
 import { Docs } from "./pages/docs.js";
@@ -14,6 +15,7 @@ import { Setup } from "./pages/setup.js";
 const PAGES = {
   dashboard: Dashboard,
   findings: Findings,
+  review: Review,
   sources: Sources,
   scans: Scans,
   settings: Settings,
@@ -22,7 +24,7 @@ const PAGES = {
 };
 // the models live in Settings now: an old address still lands somewhere sensible
 const ALIASES = { models: "settings" };
-const NAV = ["dashboard", "findings", "sources", "scans", "settings", "docs"];
+const NAV = ["dashboard", "review", "findings", "sources", "scans", "settings", "docs"];
 
 // "#/findings/x?status=new" → { page: "findings", rest: ["x"], params: {status: "new"} }
 function parse(hash) {
@@ -110,10 +112,10 @@ function App() {
   const watchJob = useCallback(() => { watching.current = true; poll(); }, [poll]);
   useEffect(() => { poll(); return () => clearInterval(timer.current); }, [poll]);
 
-  // the number on the Findings tab: what is still open
-  const [open, setOpen] = useState(0);
+  // the number on the Verify tab: the values called secrets nobody judged yet
+  const [toReview, setToReview] = useState(0);
   useEffect(() => {
-    api("overview").then((o) => setOpen(o.by_status.new + o.by_status.confirmed)).catch(() => {});
+    api("overview").then((o) => setToReview(o.to_review)).catch(() => {});
   }, [version]);
 
   // the model chosen: none set up yet, the first launch opens on the setup
@@ -151,7 +153,7 @@ function App() {
             class=${route.page === page ? "nav-link active" : "nav-link"}
             aria-current=${route.page === page ? "page" : undefined}>
             <span class="nav-text">${t("nav." + page)}</span>
-            ${page === "findings" && open ? html`<${Counter} value=${t.number(open)} />` : null}
+            ${page === "review" && toReview ? html`<${Counter} value=${t.number(toReview)} />` : null}
           </a>`)}
         </nav>
       </header>

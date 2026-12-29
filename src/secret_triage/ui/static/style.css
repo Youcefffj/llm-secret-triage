@@ -178,6 +178,14 @@ hr { border: 0; border-top: 1px solid var(--border-muted); margin: 24px 0; }
 .btn-invisible { background: transparent; border-color: transparent; box-shadow: none; color: var(--accent); }
 .btn-invisible:hover { background: var(--btn-hover); }
 .btn-sm { height: 28px; padding: 0 8px; font-size: 12px; gap: 4px; }
+.btn-danger-solid { color: #fff; background: var(--danger); border-color: var(--danger); }
+.btn-success-solid { color: #fff; background: var(--primary); border-color: var(--primary); }
+.btn-severe-solid { color: #fff; background: var(--severe); border-color: var(--severe); }
+.btn-danger-solid:hover { background: var(--danger); filter: brightness(0.92); }
+.btn-severe-solid:hover { background: var(--severe); filter: brightness(0.92); }
+.btn-success-solid:hover { background: var(--primary-hover); }
+.btn-danger-solid .icon, .btn-success-solid .icon { color: #fff; }
+.btn kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px; opacity: 0.7; }
 .icon-btn {
   display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; color: var(--fg-muted); cursor: pointer;
@@ -297,11 +305,13 @@ a.row-title:hover { color: var(--accent); text-decoration: none; }
 .state-fixed { background: var(--done); }
 .state-accepted { background: var(--attention); }
 .state-false_positive { background: var(--neutral); }
+.state-sensitive { background: var(--severe); }
 .c-new { color: var(--accent); }
 .c-confirmed { color: var(--danger); }
 .c-fixed { color: var(--done); }
 .c-accepted { color: var(--attention); }
 .c-false_positive { color: var(--neutral); }
+.c-sensitive { color: var(--severe); }
 .c-ok { color: var(--success); }
 .c-bad { color: var(--danger); }
 .c-warn { color: var(--attention); }
@@ -342,6 +352,7 @@ a.row-title:hover { color: var(--accent); text-decoration: none; }
 .fill-fixed { fill: var(--done); }
 .fill-accepted { fill: var(--attention); }
 .fill-false_positive { fill: var(--neutral); }
+.fill-sensitive { fill: var(--severe); }
 .status-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; list-style: none; margin: 12px 0 0; padding: 0; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none; border: 0; font: inherit; color: var(--fg); cursor: pointer; }
 .legend-item:hover:not(:disabled) { color: var(--accent); }
@@ -357,6 +368,22 @@ a.row-title:hover { color: var(--accent); text-decoration: none; }
 .detail-state strong { color: var(--fg); }
 .context { margin: 0; padding: 16px; font-size: 12px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .context mark { background: var(--mark); color: inherit; border-radius: 2px; outline: 1px solid var(--attention-border); }
+
+/* ---------- verify: one value at a time, in clear */
+.review { max-width: 760px; margin: 0 auto; }
+.review-title { font-size: 24px; font-weight: 400; margin-bottom: 4px; }
+.review-progress { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; color: var(--fg-muted); white-space: nowrap; }
+.review-progress svg { flex: 1; height: 6px; }
+.review-value { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 16px 16px; }
+.review-secret { max-width: 100%; padding: 8px 16px; font-size: 22px; line-height: 32px; background: var(--mark); border: 1px solid var(--attention-border); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+.review-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 16px 20px; border-bottom: 1px solid var(--border); }
+.review-actions .btn { height: 40px; padding: 0 16px; font-size: 15px; }
+.review-actions .review-more { display: flex; justify-content: center; gap: 8px; flex-basis: 100%; }
+.review-more .btn { height: 32px; font-size: 14px; }
+.review-section { padding: 12px 16px; border-bottom: 1px solid var(--border-muted); }
+.review-section p { margin-top: 4px; }
+.review-files { margin: 4px 0 0; padding: 0; list-style: none; }
+.review-files li { padding: 2px 0; overflow-wrap: anywhere; }
 .side-section { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border-muted); font-size: 12px; }
 .side-section:last-child { border-bottom: 0; }
 .side-title { display: block; color: var(--fg-muted); font-weight: 600; margin-bottom: 6px; }

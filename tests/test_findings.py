@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 
 import pytest
 
@@ -59,6 +61,16 @@ def test_a_status_is_saved_follows_into_the_label_and_survives_a_new_scan(
     assert again["b.txt"].status == "false_positive"
 
 
+def test_sensitive_is_still_to_deal_with_but_not_a_password(tmp_path, fake_betterleaks):
+    first, _ = workspace.scan(share_with(tmp_path, **{"a.txt": "password: Welcome1!"}))
+    (finding,) = findings.current()
+    findings.set_status([finding.fingerprint], "sensitive")
+    assert [c.label for c in read_jsonl(first)] == [LABEL_NOT_SECRET]
+    summary = findings.overview(findings.current())
+    assert summary.by_status["sensitive"] == 1
+    assert summary.by_source[0][1] == 1  # open: someone still has to remove it
+
+
 def test_unknown_statuses_and_findings_are_refused(tmp_path, fake_betterleaks):
     workspace.scan(share_with(tmp_path, **{"a.txt": "password: Welcome1!"}))
     (finding,) = findings.current()
@@ -66,6 +78,38 @@ def test_unknown_statuses_and_findings_are_refused(tmp_path, fake_betterleaks):
         findings.set_status([finding.fingerprint], "maybe")
     with pytest.raises(KeyError):
         findings.set_status(["0000000000000000"], "confirmed")
+
+
+def test_answers_given_at_the_same_time_are_all_kept(tmp_path, fake_betterleaks, monkeypatch):
+    # the UI answers each request in a thread: quick answers must not write over each other
+    files = {f"{n}.txt": "password: Welcome1!" for n in range(6)}
+    workspace.scan(share_with(tmp_path, **files))
+    marks = [f.fingerprint for f in findings.current()]
+    assert len(marks) == 6
+    errors = []
+    read = findings._states
+
+    def slow_read():  # what each one read stays a while in hand before it's written back
+        states = read()
+        time.sleep(0.05)
+        return states
+
+    monkeypatch.setattr(findings, "_states", slow_read)
+
+    def answer(mark):
+        try:
+            findings.set_status([mark], "confirmed")
+        except Exception as error:  # noqa: BLE001 - collected, the test shows it
+            errors.append(error)
+
+    threads = [threading.Thread(target=answer, args=(mark,)) for mark in marks]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    states = json.loads(findings._states_file().read_text(encoding="utf-8"))
+    assert {mark: states[mark]["status"] for mark in marks} == dict.fromkeys(marks, "confirmed")
 
 
 def test_a_note_alone_leaves_the_status(tmp_path, fake_betterleaks):
@@ -100,6 +144,7 @@ def test_the_overview_counts_what_the_dashboard_draws(tmp_path, fake_betterleaks
     assert summary.by_type == [("password-assignment", 2)]
     assert summary.by_source == [("Compta", 2, 2)]
     assert summary.by_verdict == {"secret": 2, "not_secret": 0, "failed": 0, "untriaged": 0}
+    assert summary.to_review == 1  # Welcome1!, still new in b.txt
     assert summary.unread == {"binary": 1}
     assert (summary.places, summary.scans, summary.files_read) == (1, 1, 3)
     assert summary.trend[0]["place"] == "Compta"
@@ -143,3 +188,4 @@ def test_settled_findings_need_no_model_and_one_answer_holds_for_a_value_everywh
     summary = findings.overview(findings.current())
     assert summary.by_verdict == {"secret": 3, "not_secret": 0, "failed": 0, "untriaged": 0}
     assert summary.settled == {"label": 1}
+    assert summary.to_review == 2  # Welcome1! and Soleil2024, once each

@@ -2,7 +2,9 @@ import csv
 import io
 from dataclasses import replace
 
-from secret_triage import report, settle, workspace
+import pytest
+
+from secret_triage import findings, report, settle, workspace
 from secret_triage.findings import Finding
 from secret_triage.models import Candidate, Verdict
 
@@ -52,6 +54,13 @@ def test_in_french_the_words_and_the_separator_are_french_excels():
     table = rows(report.findings_csv([finding("Welcome1!", status="accepted")], lang="fr"), ";")
     assert table[0][:3] == ["Statut", "Source", "Fichier"]
     assert table[1][0] == "risque accepté"
+
+
+@pytest.mark.parametrize("lang", ["en", "fr"])
+def test_every_status_has_its_words(lang):
+    every = [finding("Welcome1!", status=status) for status in findings.STATUSES]
+    text = report.findings_csv(every, lang=lang)
+    assert len(rows(text, ";" if lang == "fr" else ",")) == len(findings.STATUSES) + 1
 
 
 def test_what_the_sources_know_of_the_files_gets_a_column_each():

@@ -5,7 +5,7 @@ import { link } from "../lib/route.js";
 import { Blankslate, Button, ErrorNote, Flash, Loading } from "../components/ui.js";
 import { StatusBar } from "../components/charts.js";
 
-const STATUS_ORDER = ["confirmed", "new", "accepted", "fixed", "false_positive"];
+const STATUS_ORDER = ["confirmed", "sensitive", "new", "accepted", "fixed", "false_positive"];
 
 export function Dashboard() {
   const { t, version, navigate, toast, watchJob, modelChosen } = useApp();
@@ -41,8 +41,11 @@ export function Dashboard() {
   return html`
     ${count.new ? html`<${Flash} actions=${html`
         ${notAsked && modelChosen ? html`<${Button} onClick=${() => run("triage", {})}>${t("findings.askModel")}</${Button}>` : null}
-        <${Button} kind="primary" onClick=${() => goFindings({ status: "new" })}>${t("home.review")}</${Button}>`}>
-      <p><strong>${t("home.nextReview", { n: t.number(count.new) })}</strong></p>
+        ${overview.to_review
+          ? html`<a class="btn btn-primary" href=${link("review")}>${t("home.verify")}</a>`
+          : html`<${Button} kind="primary" onClick=${() => goFindings({ status: "new" })}>${t("home.review")}</${Button}>`}`}>
+      <p><strong>${overview.to_review ? t("home.nextVerify", { n: t.number(overview.to_review) })
+        : t("home.nextReview", { n: t.number(count.new) })}</strong></p>
       ${notAsked && modelChosen ? html`<p class="muted">${t("home.nextModel", { n: t.number(notAsked) })}</p>` : null}
     </${Flash}>` : null}
     ${count.confirmed ? html`<${Flash} kind="warn"

@@ -42,6 +42,7 @@ const STATUS_MARKS = {
   fixed: () => html`<path d="M5.2 8.2l2 2 3.6-3.8" />`,
   accepted: () => html`<path d="M5.2 8h5.6" />`,
   false_positive: () => html`<path d="M5.4 10.6l5.2-5.2" />`,
+  sensitive: () => html`<path d="M8 5.6l2.4 2.4L8 10.4 5.6 8z" fill="currentColor" stroke="none" />`,
 };
 
 export function StatusIcon({ status, size = 16 }) {
@@ -85,7 +86,8 @@ export function PageHead({ title, meta, children }) {
 }
 
 const STATUS_LABEL = {
-  new: "label-accent", confirmed: "label-danger", fixed: "label-done", accepted: "label-attention", false_positive: "",
+  new: "label-accent", confirmed: "label-danger", sensitive: "label-severe", fixed: "label-done",
+  accepted: "label-attention", false_positive: "",
 };
 
 export function StatusLabel({ status }) {
