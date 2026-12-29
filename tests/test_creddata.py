@@ -51,7 +51,7 @@ def test_a_sample_copies_some_files_with_their_answers(tmp_path):
     assert len(copied) == sampled.files == 1
     key = answers.read_answers(tmp_path / "share" / "answers.jsonl")
     inside = copied[0].relative_to(tmp_path / "share" / "files")
-    assert {answer.path for answer in key} == {str(inside)}
+    assert {answer.path for answer in key} == {inside.as_posix()}
     manifest = json.loads((tmp_path / "share" / "manifest.json").read_text())
     assert (manifest["commit"], manifest["files"], manifest["of"]) == (creddata.COMMIT, 1, 2)
     again = creddata.sample(folder, tmp_path / "again", files=1, seed=2)
