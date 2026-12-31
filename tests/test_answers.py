@@ -1,6 +1,6 @@
 import json
 
-from secret_triage import answers, workspace
+from secret_triage import answers, triage, workspace
 from secret_triage.answers import UNDECIDED, Answer
 from secret_triage.cli import main
 from secret_triage.models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate, Verdict
@@ -75,7 +75,7 @@ def test_a_run_cut_short_leaves_findings_unanswered():
     assert (result.unanswered, result.caught, result.flagged) == (1, 0, 0)
 
 
-def test_score_prints_the_scanner_alone_and_every_layer(tmp_path, fake_betterleaks, capsys):
+def test_score_prints_the_scanner_alone_then_each_layer(tmp_path, fake_betterleaks, capsys):
     corpus = tmp_path / "corpus"
     (corpus / "files").mkdir(parents=True)
     (corpus / "files" / "a.txt").write_text("password: Welcome1!")
@@ -90,3 +90,14 @@ def test_score_prints_the_scanner_alone_and_every_layer(tmp_path, fake_betterlea
     out = capsys.readouterr().out
     assert "2 secrets in the key, 0 other answers; 1 findings; no model asked yet" in out
     assert "scanner alone              1.000   0.500   (1 of 2 secrets, 1 flagged)" in out
+
+    # once a model answered, its row comes under what the layers without one leave
+    reply = json.dumps({"verdict": "not_secret", "confidence": 0.9, "reason": "a test"})
+    model = triage.Provider("local", "fake-model", hosted=False,
+                            ask=lambda system, user: triage.Reply(reply))
+    workspace.run_triage(workspace.start_triage(scan, model, exposure="clear"), model)
+    assert main(["score", str(scan)]) == 0
+    out = capsys.readouterr().out
+    assert "1 findings; fake-model, prompt" in out
+    assert "+ prefilter, settle        1.000   0.500   (1 of 2 secrets, 1 flagged)" in out
+    assert "+ the model                0.000   0.000   (0 of 2 secrets, 0 flagged)" in out

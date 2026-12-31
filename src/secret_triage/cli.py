@@ -142,20 +142,25 @@ def _score(args: argparse.Namespace) -> int:
     candidates = list(read_jsonl(args.scan))
     latest = workspace.latest_run(args.scan)
     run, verdicts = latest or (None, [])
+    house = registry.house_formats()
     result = answers.score(
         candidates, key, root, verdicts,
-        include_dropped=bool(run and run.include_dropped), house=registry.house_formats(),
+        include_dropped=bool(run and run.include_dropped), house=house,
     )
     asked = f"{run.model}, prompt {run.prompt_version}" if run else "no model asked yet"
     secrets = result.secrets
     print(f"{secrets} secrets in the key, {len(key) - secrets} other answers; "
           f"{result.candidates} findings; {asked}")
+    # without a model, what reaches it counts as a secret: the row the model improves on
+    alone = answers.score(candidates, key, root, house=house) if run else result
     rows = [
         ("scanner alone", result.scanner_precision, result.scanner_recall, result.found,
          result.candidates),
-        ("+ every layer" if run else "+ prefilter, settle", result.precision, result.recall,
-         result.caught, result.flagged),
+        ("+ prefilter, settle", alone.precision, alone.recall, alone.caught, alone.flagged),
     ]
+    if run:
+        rows.append(("+ the model", result.precision, result.recall, result.caught,
+                     result.flagged))
     print(f"  {'':<22} precision  recall")
     for label, precision, recall, caught, flagged in rows:
         print(f"  {label:<22} {precision:9.3f} {recall:7.3f}"
