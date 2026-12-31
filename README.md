@@ -505,11 +505,12 @@ Zip 000, seed 1: 981 documents, 157 with a value planted, 108 passwords and keys
 87 decoys.
 
 ```
-108 secrets in the key, 87 other answers; 12084 findings; no model asked yet
+108 secrets in the key, 87 other answers; 12084 findings; google/gemma-4-12b-qat, prompt v2
                          precision  recall
   scanner alone              0.009   1.000   (108 of 108 secrets, 12084 flagged)
   + prefilter, settle        0.009   1.000   (108 of 108 secrets, 11887 flagged)
-flagged, by what decided: format 4 (4 right), label 76 (70 right), model 11728 (31 right), random 79 (3 right)
+  + the model                0.519   1.000   (108 of 108 secrets, 208 flagged)
+flagged, by what decided: format 4 (4 right), label 76 (70 right), model 128 (34 right)
   kind                   label        found  flagged    of
   key                    secret           4        4     4
   label                  secret          18       18    18
@@ -521,9 +522,19 @@ flagged, by what decided: format 4 (4 right), label 76 (70 right), model 11728 (
   table                  secret          26       26    26
   url                    secret           7        7     7
   wifi                   secret           5        5     5
-  decoy-contract         not_secret       9        9     9
-  ...
+  decoy-contract         not_secret       9        1     9
+  decoy-docket           not_secret      11        0    11
+  decoy-invoice          not_secret      10        1    10
+  decoy-part             not_secret      14        0    14
+  decoy-serial           not_secret      12        0    12
+  decoy-ticket           not_secret      10        0    10
+  decoy-username         not_secret      11        2    14
+  decoy-version          not_secret       7        0     7
 ```
+
+The model was asked about 10,186 values, each once: 6 h 44 min with 4 in flight
+(the run was paused overnight, the pause taken out), 5.55 M tokens in and 482 k
+out, 9.4 s a call at the median and 11.1 s at p95 on the second half of the run.
 
 ### CredData
 
@@ -543,25 +554,30 @@ used as keys. Its 80-odd categories are grouped in six families.
 300 files, seed 1: 502 credentials, 1,065 marked as not one, 139 undecided.
 
 ```
-502 secrets in the key, 1204 other answers; 4869 findings; no model asked yet
+502 secrets in the key, 1204 other answers; 4869 findings; google/gemma-4-12b-qat, prompt v2
                          precision  recall
   scanner alone              0.086   0.566   (284 of 502 secrets, 4869 flagged)
   + prefilter, settle        0.087   0.566   (284 of 502 secrets, 4821 flagged)
-flagged, by what decided: format 22 (22 right), label 223 (89 right), model 4492 (242 right), random 84 (67 right)
+  + the model                0.611   0.478   (240 of 502 secrets, 609 flagged)
+flagged, by what decided: format 22 (22 right), label 223 (89 right), model 364 (261 right)
   kind                   label        found  flagged    of
   in a URL or a header   secret           8        8    11
-  key, token, secret     secret         123      123   157
-  nonce, salt            secret          28       28    34
+  key, token, secret     secret         123      118   157
+  nonce, salt            secret          28       11    34
   password               secret          87       87    94
   private key            secret          14       14    14
-  uuid                   secret          24       24   192
-  in a URL or a header   not_secret       2        1    26
-  key, token, secret     not_secret      57       57   775
+  uuid                   secret          24        2   192
+  in a URL or a header   not_secret       2        0    26
+  key, token, secret     not_secret      57        2   775
   nonce, salt            not_secret       0        0     6
-  password               not_secret     122      118   248
-  private key            not_secret       1        1     1
+  password               not_secret     122      103   248
+  private key            not_secret       1        0     1
   uuid                   not_secret       0        0     9
 ```
+
+The model was asked about 4,322 values, each once: 2 h 58 min with 4 in flight,
+2.37 M tokens in and 197 k out, 9.8 s a call at the median and 12.5 s at p95 on
+the second half of the run.
 
 ### What they say so far
 
@@ -581,12 +597,24 @@ flagged, by what decided: format 22 (22 right), label 223 (89 right), model 4492
   of one web page, so it goes to the model now: some 80 calls more.
 - **The wide net costs model time.** GovDocs1 zip 000 leaves 53,413 values for
   the model, most of them from a few data files; CredData's 300 files, 6,328.
-  Gemma 4 12B answers about one every 3 seconds here with 4 in flight: some 5
-  hours for the CredData sample, two days for a GovDocs1 zip. Hence the limit:
-  a file where the wide net finds more than 200 values is data, and only the
-  other rules read it. That leaves 10,107 values for GovDocs1 and 4,238 for
-  CredData, with no secret of either lost (at 100, CredData lost 20). The
-  model's own numbers on these corpora come next.
+  Gemma 4 12B answers one about every 2.4 seconds here with 4 in flight: a day
+  and a half for a GovDocs1 zip. Hence the limit: a file where the wide net finds
+  more than 200 values is data, and only the other rules read it. That leaves
+  10,186 values for GovDocs1 and 4,322 for CredData, with no secret of either
+  lost (at 100, CredData lost 20).
+- **The model takes the noise away without losing a password.** In GovDocs1, it
+  keeps all 108 planted secrets and sets aside 83 of the 87 decoys: 11,887
+  findings become 208, precision goes from 0.009 to 0.519. In CredData, it keeps
+  every password the scanner found (87) and every private key: 4,821 findings
+  become 609, precision goes from 0.087 to 0.611. What it lets go there, recall
+  0.566 down to 0.478, is 22 UUIDs, 17 nonces and salts and 5 keys: values
+  CredData counts as credentials, seldom a password someone has to change.
+- **What is left.** In documents, the model's own false alarms: 94 out of some
+  10,000 values, 90 of them values nobody planted, counted as not secrets. In
+  code, more than half the false alarms (134 of 237) come from settling a value
+  next to its label without a model: `password = os.getenv(...)`, test values.
+  Sending those to the model too would cost 223 calls on CredData; not measured
+  yet.
 
 ## Adapt it to your company
 
