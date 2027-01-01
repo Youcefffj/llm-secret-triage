@@ -8,24 +8,17 @@ def found(rule: str, match: str = "Soleil2024", detector: str = "betterleaks") -
     return Candidate("1", detector, "filesystem", "share/a.txt", 1, rule, match, f"x {match}")
 
 
-@pytest.mark.parametrize(
-    "rule, by",
-    [
-        ("password-assignment", settle.LABEL),
-        ("password-sentence", settle.LABEL),
-        ("url-credentials", settle.LABEL),
-        ("aws-access-token", settle.FORMAT),
-        ("private-key", settle.FORMAT),
-    ],
-)
-def test_a_label_or_a_key_format_is_confirmed_without_a_model(rule, by):
-    assert settle.settle(found(rule)) == settle.Settled("secret", by)
+@pytest.mark.parametrize("rule", ["aws-access-token", "private-key"])
+def test_a_key_in_its_providers_format_is_confirmed_without_a_model(rule):
+    assert settle.settle(found(rule)) == settle.Settled("secret", settle.FORMAT)
 
 
 @pytest.mark.parametrize(
-    "rule", ["password-shaped", "random-string", "generic-api-key", "generic-password"]
+    "rule",
+    ["password-assignment", "password-sentence", "url-credentials",  # beside a label or in a URL
+     "password-shaped", "random-string", "generic-api-key", "generic-password"],
 )
-def test_a_generic_rule_or_the_wide_net_leaves_it_to_the_model(rule):
+def test_a_label_a_generic_rule_or_the_wide_net_leaves_it_to_the_model(rule):
     assert settle.settle(found(rule)) is None
 
 

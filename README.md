@@ -17,7 +17,7 @@ This repository contains:
   from a seed;
 - a wide net: every word shaped like a password is a finding, label or not;
 - what needs no model settled without one: a key in its provider's format, a
-  password beside its label, a company's own formats;
+  company's own formats;
 - a deterministic prefilter that drops the findings which cannot be a
   credential, reading the value alone, and a command that measures what it drops;
 - a triage layer: a model reads each remaining finding in its context and says
@@ -149,9 +149,8 @@ $ secret-triage scan share
 scanning share...
 5 files read, 2 not read
 6 findings
-      2  confirmed without a model (next to its label)
       1  confirmed without a model (known format)
-      2  for the model
+      4  for the model
       1  dropped (placeholder_token)
 not read
       1  binary
@@ -205,9 +204,12 @@ what can be settled without a model is:
 | Found | Becomes | Right, on the labelled corpus |
 |---|---|---|
 | a key in its provider's own format | a secret, *known format* | 84 %: the rest are retired keys still quoted in a changelog |
-| a password beside its label, or in a URL | a secret, *next to its label* | 77 % |
 | a value of a house format | what the company said | |
-| anything else: a generic rule, the wide net, a random string | left to the model | |
+| anything else: a generic rule, the wide net, a random string, a password beside its label | left to the model | |
+
+A password beside its label was settled too until it was measured on real code:
+right 89 times in 223 in CredData, where `password = os.getenv(...)` and test
+values sit next to the word.
 
 Entropy and tokens can't set a word aside as surely not a password: on 7,224
 common human passwords, any threshold that saves model calls loses 13 % to 99 %
@@ -594,7 +596,7 @@ the second half of the run.
   26 of 26. Next to its label: 70 of 76 in documents, but 89 of 223 in code, where
   `password = os.getenv(...)` and test values sit next to the word. A random
   string: 67 of 84 in code, 3 of 79 in documents, most of them the link tokens
-  of one web page, so it goes to the model now: some 80 calls more.
+  of one web page. Both go to the model now.
 - **The wide net costs model time.** GovDocs1 zip 000 leaves 53,413 values for
   the model, most of them from a few data files; CredData's 300 files, 6,328.
   Gemma 4 12B answers one about every 2.4 seconds here with 4 in flight: a day
@@ -609,12 +611,14 @@ the second half of the run.
   become 609, precision goes from 0.087 to 0.611. What it lets go there, recall
   0.566 down to 0.478, is 22 UUIDs, 17 nonces and salts and 5 keys: values
   CredData counts as credentials, seldom a password someone has to change.
-- **What is left.** In documents, the model's own false alarms: 94 out of some
-  10,000 values, 90 of them values nobody planted, counted as not secrets. In
-  code, more than half the false alarms (134 of 237) come from settling a value
-  next to its label without a model: `password = os.getenv(...)`, test values.
-  Sending those to the model too would cost 223 calls on CredData; not measured
-  yet.
+- **The label goes to the model too.** The runs above were made while a
+  password next to its label was still settled without a model. Asked about
+  those too (233 values in CredData, 74 in GovDocs1, 12 minutes), the model set
+  aside 128 of the 134 wrong in code for 1 password lost of 87, and the 6 wrong
+  in documents for none: precision 0.611 to 0.773 on CredData (recall 0.478 to
+  0.476), 0.519 to 0.535 on GovDocs1 (recall still 1.000).
+- **What is left** is the model's own false alarms: in documents, 94 out of some
+  10,000 values, 90 of them values nobody planted, counted as not secrets.
 
 ## Adapt it to your company
 

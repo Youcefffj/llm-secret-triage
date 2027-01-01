@@ -156,7 +156,7 @@ def test_settled_findings_need_no_model_and_one_answer_holds_for_a_value_everywh
     from secret_triage.scanners import betterleaks
 
     def scan(documents):
-        rules = {"a.txt": "password-assignment", "b.txt": "password-shaped",
+        rules = {"a.txt": "github-pat", "b.txt": "password-shaped",
                  "c.txt": "password-shaped", "d.txt": "password-shaped"}
         return [
             Candidate(path[-5], "betterleaks", "filesystem", path, 1,
@@ -182,10 +182,10 @@ def test_settled_findings_need_no_model_and_one_answer_holds_for_a_value_everywh
     assert len(asked) == 1  # Soleil2024, once
 
     found = by_path(findings.current())
-    assert found["a.txt"].settled.by == "label" and found["a.txt"].verdict is None
+    assert found["a.txt"].settled.by == "format" and found["a.txt"].verdict is None
     assert found["b.txt"].verdict.verdict == found["c.txt"].verdict.verdict == "secret"
     assert (found["d.txt"].kept, found["d.txt"].dropped_by) == (False, "house")
     summary = findings.overview(findings.current())
     assert summary.by_verdict == {"secret": 3, "not_secret": 0, "failed": 0, "untriaged": 0}
-    assert summary.settled == {"label": 1}
+    assert summary.settled == {"format": 1}
     assert summary.to_review == 2  # Welcome1! and Soleil2024, once each

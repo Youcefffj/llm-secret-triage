@@ -41,14 +41,14 @@ def test_a_finding_is_matched_by_its_file_then_its_value_or_its_line():
 
 def test_the_score_counts_the_scanners_misses_and_each_layer():
     key = [
-        Answer("a.txt", LABEL_SECRET, "label", "Welcome1!"),
+        Answer("a.txt", LABEL_SECRET, "key", "ghp_made_up"),
         Answer("b.txt", LABEL_SECRET, "login", "Soleil2024"),
         Answer("c.txt", LABEL_SECRET, "wifi", "Liberty$"),        # the scanner never saw it
         Answer("d.txt", LABEL_NOT_SECRET, "decoy-serial", "CN4XK2210B"),
         Answer("e.txt", UNDECIDED, "Other", "Maybe2020x"),
     ]
     candidates = [
-        found("1", "a.txt", "Welcome1!", rule="password-assignment"),  # settled: its label
+        found("1", "a.txt", "ghp_made_up", rule="github-pat"),  # settled: its format
         found("2", "b.txt", "Soleil2024"),
         found("3", "d.txt", "CN4XK2210B"),
         found("4", "f.txt", "Rapport2019"),   # in no answer: not a secret
@@ -62,9 +62,9 @@ def test_the_score_counts_the_scanners_misses_and_each_layer():
     result = answers.score(candidates, key, ROOT, verdicts)
     assert (result.caught, result.flagged, result.flagged_right) == (2, 3, 2)
     assert round(result.recall, 3) == 0.667 and round(result.precision, 3) == 0.667
-    assert result.tiers == {"label": (1, 1), "model": (2, 1)}
+    assert result.tiers == {"format": (1, 1), "model": (2, 1)}
     by_kind = {kind.kind: (kind.answers, kind.found, kind.flagged) for kind in result.kinds}
-    assert by_kind == {"label": (1, 1, 1), "login": (1, 1, 1), "wifi": (1, 0, 0),
+    assert by_kind == {"key": (1, 1, 1), "login": (1, 1, 1), "wifi": (1, 0, 0),
                        "decoy-serial": (1, 1, 0)}
 
 

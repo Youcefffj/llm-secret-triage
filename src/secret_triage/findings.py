@@ -47,7 +47,7 @@ class Finding:
     note: str
     updated_at: str
     verdict: Verdict | None         # the model's, from the scan's latest triage
-    settled: settle.Settled | None  # what it is without a model: a key's format, a label...
+    settled: settle.Settled | None  # what it is without a model: a key's format, a house format
     kept: bool                      # False: the prefilter or a house format set it aside
     dropped_by: str | None          # the prefilter's rule, or settle.HOUSE
 

@@ -32,10 +32,8 @@ _STATUS = {
            "fixed": "corrigé", "accepted": "risque accepté"},
 }
 _BY = {
-    "en": {"model": "model", settle.FORMAT: "known format", settle.LABEL: "next to its label",
-           settle.HOUSE: "house format"},
-    "fr": {"model": "modèle", settle.FORMAT: "format connu", settle.LABEL: "à côté de son libellé",
-           settle.HOUSE: "format maison"},
+    "en": {"model": "model", settle.FORMAT: "known format", settle.HOUSE: "house format"},
+    "fr": {"model": "modèle", settle.FORMAT: "format connu", settle.HOUSE: "format maison"},
 }
 
 

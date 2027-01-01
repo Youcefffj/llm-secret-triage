@@ -1,12 +1,13 @@
 """What is settled without a model: a finding confirmed or set aside from its rule and its value.
 
 The scanner's rule says how a value was found. A key in its provider's own format
-(AWS, GitHub, a private key...), a password written next to its label or inside a
-URL: those are confirmed as they are. A value of a format the company declared is
-confirmed or set aside, as it said. What a generic rule or the wide net found is
-left to the model, a very random string too: in real documents most are link
-tokens and encoded data (3 right of 79 in GovDocs1), and so few that asking costs
-next to nothing.
+(AWS, GitHub, a private key...) is confirmed as it is. A value of a format the
+company declared is confirmed or set aside, as it said. Everything else is left to
+the model: what a generic rule or the wide net found, a very random string (in real
+documents mostly link tokens, 3 right of 79 in GovDocs1), and a password next to
+its label, which in code is as often `password = os.getenv(...)` or a test value
+(89 right of 223 in CredData; the model set aside 128 of the 134 wrong for 1
+password lost).
 
 Like the prefilter, this reads the value and never the text around it
 (invariant 3): the label it trusts is the one the rule already saw.
@@ -20,7 +21,6 @@ from .models import LABEL_NOT_SECRET, LABEL_SECRET, Candidate
 from .scanners.betterleaks import OWN_RULES, WIDE_NET
 
 FORMAT = "format"   # a key in its provider's own format
-LABEL = "label"     # a password next to its label, or inside a URL
 HOUSE = "house"     # a format the company declared
 
 # what a house format does with a value of its shape
@@ -56,7 +56,7 @@ class HouseFormat:
 @dataclass(frozen=True)
 class Settled:
     verdict: str    # secret / not_secret, the same words as a label
-    by: str         # FORMAT, LABEL or HOUSE
+    by: str         # FORMAT or HOUSE
     name: str = ""  # the house format's
 
 
@@ -67,10 +67,7 @@ def settle(candidate: Candidate, house: Sequence[HouseFormat] = ()) -> Settled |
             verdict = LABEL_SECRET if known.action == CONFIRM else LABEL_NOT_SECRET
             return Settled(verdict, HOUSE, known.name)
     rule = candidate.rule
-    if candidate.detector not in _SCANNERS or rule in WIDE_NET:
-        return None
-    if rule in OWN_RULES:  # each a password beside its label, or in a URL
-        return Settled(LABEL_SECRET, LABEL)
-    if rule.startswith("generic-"):
+    if (candidate.detector not in _SCANNERS or rule in WIDE_NET or rule in OWN_RULES
+            or rule.startswith("generic-")):
         return None
     return Settled(LABEL_SECRET, FORMAT)

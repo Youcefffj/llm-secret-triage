@@ -169,7 +169,7 @@ def test_a_settled_finding_and_a_value_asked_elsewhere_count_as_decided():
         return Candidate(id_, "betterleaks", "filesystem", "a.txt", 1, rule, match, match,
                          label=label)
 
-    labelled = found("1", "password-assignment", "Welcome1!", LABEL_SECRET)  # settled: label
+    labelled = found("1", "github-pat", "ghp_made_up", LABEL_SECRET)  # settled: its format
     asked = found("2", "password-shaped", "Soleil2024", LABEL_SECRET)
     again = found("3", "password-shaped", "Soleil2024", LABEL_SECRET)  # same value, not asked
     calls = metrics.final_calls([labelled, asked, again], [verdict("2", LABEL_SECRET)])
